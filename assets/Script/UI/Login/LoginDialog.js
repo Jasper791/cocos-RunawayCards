@@ -65,7 +65,7 @@ cc.Class({
                 break;
         }
     },
-    
+
     onBtnClk: function (event, param) {
         Global.AudioManager.playCommonSoundClickButton();
         switch (param) {
@@ -99,8 +99,8 @@ cc.Class({
                 break;
             case 'wxLogin':
                 if (!Global.Constant.simulationWXLogin){
-					Global.PlatformHelper.wxLogin();
-				} else{
+                    Global.PlatformHelper.wxLogin();
+                } else{
                     // 拿实际微信号进行测试
                     let openid = "odJXljjrQuMkyvyRT8GnNMoh_1cE"; // 余
                     //let openid = "odJXljsjFWRCAETfU2qx3VGr_1QE"; // 政
@@ -163,11 +163,12 @@ cc.Class({
     /**
      * 钱包地址签名登录
      * 流程：
-     *  1. Web3WalletManager.connectWallet() 获取地址
-     *  2. 请求 /walletChallenge 获取 nonce 和 message
-     *  3. Web3WalletManager.signChallenge(message) 获取 signature
-     *  4. 请求 /walletLogin 服务端验签 + 新老用户写入
-     *  5. 登录连接器 / 进入大厅
+     *  1. Web3WalletManager.waitForWalletAvailable() 等待钱包 provider 注入
+     *  2. Web3WalletManager.connectWallet() 获取地址
+     *  3. 请求 /walletChallenge 获取 nonce 和 message
+     *  4. Web3WalletManager.signChallenge(message) 获取 signature
+     *  5. 请求 /walletLogin 服务端验签 + 新老用户写入
+     *  6. 登录连接器 / 进入大厅
      */
     onWalletAddressLogin: function () {
         if (typeof Global.Web3WalletManager === 'undefined' || !Global.Web3WalletManager) {
@@ -177,16 +178,20 @@ cc.Class({
         const self = this;
         Global.DialogManager.addLoadingCircle();
 
-        Global.Web3WalletManager.waitForProvider(3000, 150).then(function (pt) {
-            cc.log('[LoginDialog] 检测到钱包 provider: ' + pt);
+        // waitForWalletAvailable 永远 resolve（true=检测到 / false=超时），不会 reject
+        Global.Web3WalletManager.waitForWalletAvailable(3000, 150).then(function (available) {
+            if (!available) {
+                Global.DialogManager.removeLoadingCircle();
+                Global.DialogManager.addPopDialog("未检测到钱包，请在钱包 App 内置浏览器中打开，或安装 MetaMask/TokenPocket 等浏览器扩展后再试");
+                return;
+            }
+            cc.log('[LoginDialog] 检测到钱包 provider: ' + Global.Web3WalletManager.detectProvider());
             self._doWalletLogin();
-        }).catch(function () {
-            Global.DialogManager.removeLoadingCircle();
-            Global.DialogManager.addPopDialog("未检测到浏览器钱包扩展，请安装 MetaMask/TokenPocket 等钱包扩展后再试");
         });
     },
 
     _doWalletLogin: function () {
+        const self = this;
 
         const hideLoadingAndPop = function (msg) {
             Global.DialogManager.removeLoadingCircle();
@@ -263,7 +268,7 @@ cc.Class({
             }
         }.bind(this));
     },
-    
+
     updateServer: function (serverIndex) {
         this.serverIndex = serverIndex % Global.Constant.serverAddressArr.length;
         let serverInfo = Global.Constant.serverAddressArr[this.serverIndex];
@@ -303,7 +308,7 @@ cc.Class({
         };
         findAndHide(scene);
     },
-    
+
     updateAccountInfo: function () {
         if (!Global.wxAccountInfo){
             this.accountAvatar.spriteFrame = null;

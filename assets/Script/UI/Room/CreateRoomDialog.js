@@ -87,117 +87,117 @@ cc.Class({
 			// 此 flag 配合初始化阶段 勾选框置灰, 避免用户以为勾了生效; 服务端反序列化会丢弃, 不影响规则.
 			zhinengshunziForceDisabled: true,
 		};
-		this.nnGameRule = { /* 牛牛默认规则 */ 
-			bureau:         10,
-			minPlayerCount: 2,
-			maxPlayerCount: 6,
-			gameType:       Global.Enum.gameType.NN, 
-			gameFrameType:  NNProto.gameType.NIUNIU,
-			sendCardType:   NNProto.sendCardType.QUANAN,
-			scaleType:      NNProto.scaleType.LITTLE,
-			tuiScale:       [3, 10],
-			canPourScores:  [1, 2],
-			payType:        1,
-			canTrust:       false,
-			trustTm:        10,
-			canEnter:       false,
-			cuopai:         false,
-			cardsType: {
-				MEINIU: NNProto.cardsType.MEINIU,
-				YOUNIU: NNProto.cardsType.YOUNIU,
-				NIUNIU: NNProto.cardsType.NIUNIU,
-			},
-			canWatch:   false, /* 允许观战 */
-			payDiamond: 1,
-			yuyin:      false,
-			baseScore:      1,
-			tuizhu:     false,
-			robBankLimit: 0,
-		};
-		this.dgnGameRule = { /* 牛牛默认规则 */ 
-			bureau:         10,
-			minPlayerCount: 2,
-			maxPlayerCount: 6,
-			gameType:       Global.Enum.gameType.DGN,
-			scaleType:      NNProto.scaleType.LITTLE,
-			payType:        1,
-			canTrust:       false,
-			trustTm:        10,
-			canEnter:       false,
-			cuopai:         false,
-			cardsType: {
-				MEINIU: NNProto.cardsType.MEINIU,
-				YOUNIU: NNProto.cardsType.YOUNIU,
-				NIUNIU: NNProto.cardsType.NIUNIU,
-			},
-			firstBureauRate: 0.1, /* 首局下分最小比例 */ 
-			bureauRate: 0.1, /* 下分最小比例 */ 
-			beBankerScores: [50, 100, 200, 400, 500, 1000, 2000, 4000],
-			shouzhuang: 200, /* 首庄大小 */ 
-			lianzhuangType: DGNProto.lianzhuangType.SHENGZHUANG, /* 连庄类型 */ 
-			lianzhuangCount: 1, /* 连庄次数 */ 
-			canWatch:   false, /* 允许观战 */
-			payDiamond: 1,
-			yuyin:      false,
-			baseScore:      1,
-			xiazhuangfen: 0,
-		};
-		this.sgGameRule = { /* 三公默认规则 */ 
-			bureau:         10,
-			minPlayerCount: 2,
-			maxPlayerCount: 6,
-			gameType:       Global.Enum.gameType.SG,
-			gameFrameType:  SGProto.gameType.QIANGZHUANG,
-			sendCardType:   SGProto.sendCardType.QUANAN,
-			scaleType:      SGProto.scaleType.LITTLE,
-			canPourScores:  [1, 2, 3, 4],
-			canTrust:       false,
-			trustTm:        15,
-			canEnter:       false,
-			cuopai:         false,
-			canWatch:       false,
-			yuyin:          false,
-			baseScore:      1,
-			maxCanPourGold: 4,
-		};
-		this.szGameRule = { /* 三张默认规则 */ 
-			bureau:         6,
-			minPlayerCount: 2,
-			maxPlayerCount: 6,
-			gameType:       Global.Enum.gameType.SZ,
-			gameFrameType:  SZProto.gameType.NONE,
-			roundType:      SZProto.roundType.ROUND10,
-			fangzuobi:      false, /* 防作弊 */
-			addScores:      [1], /* 加注分 */
-			// ========== 修复"问题2: 3 6 9 之后加不了注": maxScore(单玩家闷基准档位上限) 太小 ==========
-			// 原值 4 → 4*baseScore=4 闷基准档位封顶, 3 人各加注 1 手(Δ=1) 后 CurScore 立即达到 4,
-			// 接下来任何 Δ≥1 的加注 targetMeng=5~8 都会 > maxPour=4 → 客户端所有 Add1/2/3/4 档位
-			// 节点 active=false, 用户点开加注主按钮看到空面板误以为"系统封加注了".
-			// 标准炸金花规则: 单注档位封顶 (maxScore × base) 一般要能支持 8~12 手加注, 给玩家足够博弈空间.
-			// 这里调整默认到 20 (配合 ROUND10+maxRaiseRound=5, 即使全按最小增量加注, 5 手 × 1Δ = 5 < 20, 也不会因为档封顶而按钮消失).
-			maxScore:       20, /* 最大加注分 (闷基准档位上限倍数): 20 * baseScore */
-			canTrust:       false,
-			canEnter:       false,
-			cuopai:         false,
-			canWatch:       false,
-			yuyin:          false,
-			baseScore:      1,
-		};
-		this.znmjGameRule = { /* 麻将默认规则 */ 
-			bureau:         8,
-			minPlayerCount: 4,
-			maxPlayerCount: 4,
-			gameType:       Global.Enum.gameType.ZNMJ,
-			gameFrameType:  MJProto.gameType.HONGZHONG4,
-			ma:             2,
-			canTrust:       false,
-			trustTm:        0,    /* 托管时间 */
-			canEnter:       false,
-			yuyin:          false,
-			baseScore:      1,
-			qidui:          false,
-			chunniunai:     false,
-		};
+		// this.nnGameRule = { /* 牛牛默认规则 */ 
+		// 	bureau:         10,
+		// 	minPlayerCount: 2,
+		// 	maxPlayerCount: 6,
+		// 	gameType:       Global.Enum.gameType.NN, 
+		// 	gameFrameType:  PDKProto.gameType.NIUNIU,
+		// 	sendCardType:   PDKProto.sendCardType.QUANAN,
+		// 	scaleType:      PDKProto.scaleType.LITTLE,
+		// 	tuiScale:       [3, 10],
+		// 	canPourScores:  [1, 2],
+		// 	payType:        1,
+		// 	canTrust:       false,
+		// 	trustTm:        10,
+		// 	canEnter:       false,
+		// 	cuopai:         false,
+		// 	cardsType: {
+		// 		MEINIU: PDKProto.cardsType.MEINIU,
+		// 		YOUNIU: PDKProto.cardsType.YOUNIU,
+		// 		NIUNIU: PDKProto.cardsType.NIUNIU,
+		// 	},
+		// 	canWatch:   false, /* 允许观战 */
+		// 	payDiamond: 1,
+		// 	yuyin:      false,
+		// 	baseScore:      1,
+		// 	tuizhu:     false,
+		// 	robBankLimit: 0,
+		// };
+		// this.dgnGameRule = { /* 牛牛默认规则 */ 
+		// 	bureau:         10,
+		// 	minPlayerCount: 2,
+		// 	maxPlayerCount: 6,
+		// 	gameType:       Global.Enum.gameType.DGN,
+		// 	scaleType:      PDKProto.scaleType.LITTLE,
+		// 	payType:        1,
+		// 	canTrust:       false,
+		// 	trustTm:        10,
+		// 	canEnter:       false,
+		// 	cuopai:         false,
+		// 	cardsType: {
+		// 		MEINIU: PDKProto.cardsType.MEINIU,
+		// 		YOUNIU: PDKProto.cardsType.YOUNIU,
+		// 		NIUNIU: PDKProto.cardsType.NIUNIU,
+		// 	},
+		// 	firstBureauRate: 0.1, /* 首局下分最小比例 */ 
+		// 	bureauRate: 0.1, /* 下分最小比例 */ 
+		// 	beBankerScores: [50, 100, 200, 400, 500, 1000, 2000, 4000],
+		// 	shouzhuang: 200, /* 首庄大小 */ 
+		// 	lianzhuangType: DGNProto.lianzhuangType.SHENGZHUANG, /* 连庄类型 */ 
+		// 	lianzhuangCount: 1, /* 连庄次数 */ 
+		// 	canWatch:   false, /* 允许观战 */
+		// 	payDiamond: 1,
+		// 	yuyin:      false,
+		// 	baseScore:      1,
+		// 	xiazhuangfen: 0,
+		// };
+		// this.sgGameRule = { /* 三公默认规则 */ 
+		// 	bureau:         10,
+		// 	minPlayerCount: 2,
+		// 	maxPlayerCount: 6,
+		// 	gameType:       Global.Enum.gameType.SG,
+		// 	gameFrameType:  SGProto.gameType.QIANGZHUANG,
+		// 	sendCardType:   SGProto.sendCardType.QUANAN,
+		// 	scaleType:      SGProto.scaleType.LITTLE,
+		// 	canPourScores:  [1, 2, 3, 4],
+		// 	canTrust:       false,
+		// 	trustTm:        15,
+		// 	canEnter:       false,
+		// 	cuopai:         false,
+		// 	canWatch:       false,
+		// 	yuyin:          false,
+		// 	baseScore:      1,
+		// 	maxCanPourGold: 4,
+		// };
+		// this.szGameRule = { /* 三张默认规则 */ 
+		// 	bureau:         6,
+		// 	minPlayerCount: 2,
+		// 	maxPlayerCount: 6,
+		// 	gameType:       Global.Enum.gameType.SZ,
+		// 	gameFrameType:  SZProto.gameType.NONE,
+		// 	roundType:      SZProto.roundType.ROUND10,
+		// 	fangzuobi:      false, /* 防作弊 */
+		// 	addScores:      [1], /* 加注分 */
+		// 	// ========== 修复"问题2: 3 6 9 之后加不了注": maxScore(单玩家闷基准档位上限) 太小 ==========
+		// 	// 原值 4 → 4*baseScore=4 闷基准档位封顶, 3 人各加注 1 手(Δ=1) 后 CurScore 立即达到 4,
+		// 	// 接下来任何 Δ≥1 的加注 targetMeng=5~8 都会 > maxPour=4 → 客户端所有 Add1/2/3/4 档位
+		// 	// 节点 active=false, 用户点开加注主按钮看到空面板误以为"系统封加注了".
+		// 	// 标准炸金花规则: 单注档位封顶 (maxScore × base) 一般要能支持 8~12 手加注, 给玩家足够博弈空间.
+		// 	// 这里调整默认到 20 (配合 ROUND10+maxRaiseRound=5, 即使全按最小增量加注, 5 手 × 1Δ = 5 < 20, 也不会因为档封顶而按钮消失).
+		// 	maxScore:       20, /* 最大加注分 (闷基准档位上限倍数): 20 * baseScore */
+		// 	canTrust:       false,
+		// 	canEnter:       false,
+		// 	cuopai:         false,
+		// 	canWatch:       false,
+		// 	yuyin:          false,
+		// 	baseScore:      1,
+		// };
+		// this.znmjGameRule = { /* 麻将默认规则 */ 
+		// 	bureau:         8,
+		// 	minPlayerCount: 4,
+		// 	maxPlayerCount: 4,
+		// 	gameType:       Global.Enum.gameType.ZNMJ,
+		// 	gameFrameType:  MJProto.gameType.HONGZHONG4,
+		// 	ma:             2,
+		// 	canTrust:       false,
+		// 	trustTm:        0,    /* 托管时间 */
+		// 	canEnter:       false,
+		// 	yuyin:          false,
+		// 	baseScore:      1,
+		// 	qidui:          false,
+		// 	chunniunai:     false,
+		// };
 
         if (!!this.isAddGameRule){
             this.addGameRuleCallback = this.dialogParameters.cb;
@@ -600,10 +600,10 @@ cc.Class({
             this.updateDiamondCount(Global.Enum.gameType.NN);
 		}
 		else if(['BIG', 'LITTLE', 'DIANZI'].indexOf(param) != -1) {
-			this.nnGameRule.scaleType = NNProto.scaleType[param];
+			this.nnGameRule.scaleType = PDKProto.scaleType[param];
 		}
 		else if(['NIUNIU', 'ZHIYOUQZ', 'LUNZHUANG', 'TONGBI', 'FANGZHU', 'MINGPAIQZ'].indexOf(param) != -1) {
-			this.nnGameRule.gameFrameType = NNProto.gameType[param];
+			this.nnGameRule.gameFrameType = PDKProto.gameType[param];
 		}
 		else if(param.indexOf('member') != -1) {
 			this.nnGameRule.maxPlayerCount = parseInt(param.slice(6));
@@ -637,16 +637,16 @@ cc.Class({
 			}
 		}
 		else if(param == 'ming3an2') {
-			this.nnGameRule.sendCardType = NNProto.sendCardType.MING3AN2;
+			this.nnGameRule.sendCardType = PDKProto.sendCardType.MING3AN2;
 		}
 		else if(param == 'ming4an1') {
-			this.nnGameRule.sendCardType = NNProto.sendCardType.MING4AN1;
+			this.nnGameRule.sendCardType = PDKProto.sendCardType.MING4AN1;
 		}
 		else if(param == 'quanan') {
-			this.nnGameRule.sendCardType = NNProto.sendCardType.QUANAN;
+			this.nnGameRule.sendCardType = PDKProto.sendCardType.QUANAN;
 		}
 		else if(['SHUNZINIU', 'YINNIU', 'TONGHUANIU', 'WUHUANIU', 'HULUNIU', 'WUXIAONIU', 'ZHADANNIU', 'YITIAOLONG', 'TONGHUASHUN'].indexOf(param) != -1) {
-			this.nnGameRule.cardsType[param] = (event.isChecked)? NNProto.cardsType[param]:null;
+			this.nnGameRule.cardsType[param] = (event.isChecked)? PDKProto.cardsType[param]:null;
 		}
 		else if(param == 'jinren') {
 			this.nnGameRule.canEnter = event.isChecked;
@@ -699,7 +699,7 @@ cc.Class({
 		}
 		else if(param == 'rulepanel') {
 			this.nnRulePanel.active = !this.nnRulePanel.active;
-			if (this.nnGameRule.scaleType == NNProto.scaleType.DIANZI) {
+			if (this.nnGameRule.scaleType == PDKProto.scaleType.DIANZI) {
 				cc.find("tonghuashun/label", this.nnRulePanel).getComponent(cc.Label).string = "同花顺(16倍)";
 				cc.find("yitiaolong/label", this.nnRulePanel).getComponent(cc.Label).string = "一条龙(15倍)";
 				cc.find("zhadan/label", this.nnRulePanel).getComponent(cc.Label).string = "炸弹牛(14倍)";
@@ -1325,37 +1325,37 @@ cc.Class({
 		toggle.getComponent(cc.Toggle).isChecked = true;
 		/* 模式 */
 		toggle = cc.find('gameType/ToggleContainer/toggle1', content);
-		if (this.nnGameRule.gameFrameType == NNProto.gameType.MINGPAIQZ) {
+		if (this.nnGameRule.gameFrameType == PDKProto.gameType.MINGPAIQZ) {
 			toggle = cc.find('gameType/ToggleContainer/toggle2', content);
 		}
-		else if (this.nnGameRule.gameFrameType == NNProto.gameType.FANGZHU) {
+		else if (this.nnGameRule.gameFrameType == PDKProto.gameType.FANGZHU) {
 			toggle = cc.find('gameType/ToggleContainer/toggle3', content);
 		}
-		else if (this.nnGameRule.gameFrameType == NNProto.gameType.TONGBI) {
+		else if (this.nnGameRule.gameFrameType == PDKProto.gameType.TONGBI) {
 			toggle = cc.find('gameType/ToggleContainer/toggle4', content);
 		}
-		else if (this.nnGameRule.gameFrameType == NNProto.gameType.ZHIYOUQZ) {
+		else if (this.nnGameRule.gameFrameType == PDKProto.gameType.ZHIYOUQZ) {
 			toggle = cc.find('gameType/ToggleContainer/toggle5', content);
 		}
-		else if (this.nnGameRule.gameFrameType == NNProto.gameType.LUNZHUANG) {
+		else if (this.nnGameRule.gameFrameType == PDKProto.gameType.LUNZHUANG) {
 			toggle = cc.find('gameType/ToggleContainer/toggle6', content);
 		}
 		toggle.getComponent(cc.Toggle).isChecked = true;
 		/* 玩法 */
 		toggle = cc.find('sendCardType/ToggleContainer/toggle3', content);
-		if (this.nnGameRule.sendCardType == NNProto.sendCardType.MING3AN2) {
+		if (this.nnGameRule.sendCardType == PDKProto.sendCardType.MING3AN2) {
 			toggle = cc.find('sendCardType/ToggleContainer/toggle1', content);
 		}
-		else if (this.nnGameRule.sendCardType == NNProto.sendCardType.MING4AN1) {
+		else if (this.nnGameRule.sendCardType == PDKProto.sendCardType.MING4AN1) {
 			toggle = cc.find('sendCardType/ToggleContainer/toggle2', content);
 		}
 		toggle.getComponent(cc.Toggle).isChecked = true;
 		/* 翻倍 */
 		toggle = cc.find('scales/ToggleContainer/toggle1', content);
-		if (this.nnGameRule.scaleType == NNProto.scaleType.BIG) {
+		if (this.nnGameRule.scaleType == PDKProto.scaleType.BIG) {
 			toggle = cc.find('scales/ToggleContainer/toggle2', content);
 		}
-		else if (this.nnGameRule.scaleType == NNProto.scaleType.DIANZI) {
+		else if (this.nnGameRule.scaleType == PDKProto.scaleType.DIANZI) {
 			toggle = cc.find('scales/ToggleContainer/toggle3', content);
 		}
 		toggle.getComponent(cc.Toggle).isChecked = true;

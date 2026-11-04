@@ -456,7 +456,7 @@ cc.Class({
 			} 
 		} 
 		else if (parameter === 'settings'){
-			Global.DialogManager.createDialog('Setting/SettingDialog');
+			Global.DialogManager.createDialog('UI/Setting/SettingDialog');
 		}
 		else if (parameter === 'rule'){
 			Global.DialogManager.createDialog("GameCommon/GameRule/GameRuleDialog", { kind: Global.Enum.gameType.PDK });

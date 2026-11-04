@@ -1,5 +1,12 @@
 let enumeration = require('../Constant/enumeration');
 let DEBUG = false;
+const isProduct = false;
+// 测试版本
+const testWsUrl = 'wss://ws-connector-pre.richmanstudios.com'
+const testHttpUrl = 'https://gate-api-pre.richmanstudios.com'
+// 正式发布版本
+const prodWsUrl = 'wss://ws-connector.richmanstudios.com'
+const prodHttpUrl = 'https://gate-api.richmanstudios.com'
 // 网页发布版本
 let WEB_PRODUCTION = false;
 module.exports = {
@@ -23,27 +30,30 @@ module.exports = {
     // 可切换服务器列表（调试模式下登录界面可切换）
     serverAddressArr: [
         {
-            name: "远程测试服",
-            gateServerAddress: "https://gate-api-pre.richmanstudios.com",
-            wsServerAddress: "wss://ws-connector-pre.richmanstudios.com",
+            name: "本机服务器",
+            gateServerAddress: isProduct ? prodHttpUrl : testHttpUrl,
+            wsServerAddress: isProduct ? prodWsUrl : testWsUrl,
             useConstantWS: true
         },
         {
             name: "远程测试服",
-            gateServerAddress: "https://gate-api-pre.richmanstudios.com",
-            wsServerAddress: "wss://ws-connector-pre.richmanstudios.com",
+            gateServerAddress: isProduct ? prodHttpUrl : testHttpUrl,
+            wsServerAddress: isProduct ? prodWsUrl : testWsUrl,
             useConstantWS: true
         }
     ],
 
     // 当前使用的服务器地址（默认远程测试服，Nginx已配置CORS和SSL）
-    gateServerAddress: "https://gate-api-pre.richmanstudios.com",
-    wsServerAddress: "wss://ws-connector-pre.richmanstudios.com",
+    // gateServerAddress: "https://gate-api-pre.richmanstudios.com",
+    gateServerAddress:isProduct ? prodHttpUrl: testHttpUrl,
+    // wsServerAddress: "wss://ws-connector-pre.richmanstudios.com",
+    wsServerAddress: isProduct ? prodWsUrl: testWsUrl,
     // 是否使用 Constant.js 中的 WS 地址（true=覆盖服务端返回，false=使用服务端返回）
     useConstantWS: true,
 
-    // 网页服务器(默认网页服务器)
-    webServerAddress: 'https://gate-api-pre.richmanstudios.com',
+    // 网页服务器(默认网页服务器) - 指向 gate 服务的 HTTP 端口 (用于加载静态资源如头像)
+    // webServerAddress: 'https://gate-api-pre.richmanstudios.com',
+    webServerAddress:isProduct ? prodHttpUrl: testHttpUrl,
     // 热更新服务器(默认热更新)
     hotUpdateAddress: DEBUG ? 'https://gate-api-pre.richmanstudios.com/game-static/hot-update' : 'https://gate-api-pre.richmanstudios.com/game-static/hot-update',
     // 模拟微信账号配置文件地址
@@ -55,19 +65,14 @@ module.exports = {
     // 是否检查更新(正式出版本必须为true)
     isCheckUpdate: cc.sys.isNative,
     // 版本号(每次出版本必须提升小版本号)
-    version: 'v4.0.23',
+    version: 'v1.0.00',
 
     // ==================== UI 配置 ====================
     // 设计分辨率
     designSize: cc.Size(1920, 1080),
     // 游戏主界面
     gameDialogList: [
-        {gameType: enumeration.gameType.PDK, gameDialog: "Game/PaoDeKuai/PDKMainDialog", loadDirArr: ["Game/PaoDeKuai"]},
-		//{gameType: enumeration.gameType.NN, gameDialog: "Game/Niuniu/NNMainDialog", loadDirArr: ["Game/Niuniu"]},
-		//{gameType: enumeration.gameType.SG, gameDialog: "Game/Sangong/SGMainDialog", loadDirArr: ["Game/Sangong"]},
-		//{gameType: enumeration.gameType.SZ, gameDialog: "Game/Sanzhang/SZMainDialog", loadDirArr: ["Game/Sanzhang"]},
-        //{gameType: enumeration.gameType.ZNMJ, gameDialog: "Game/Majiang/MJMainDialog", loadDirArr: ["Game/Majiang"]},
-		//{gameType: enumeration.gameType.DGN, gameDialog: "Game/Dougongniu/DGNMainDialog", loadDirArr: ["Game/Niuniu", "Game/Dougongniu"]},
+        {gameType: enumeration.gameType.SZ, gameDialog: "Game/Sanzhang/SZMainDialog", loadDirArr: ["Game/Sanzhang"]},
     ],
 
     // ==================== 社交与日志 ====================

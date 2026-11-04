@@ -14,7 +14,13 @@ cc.Class({
         maskNode: cc.Node,
 
         broadcastNode: cc.Node,
-        broadcastWidget: cc.Prefab
+        broadcastWidget: cc.Prefab,
+
+        walletAddressLabel: cc.Label,
+
+        // 房卡手动刷新按钮（可选）：编辑器里拖一个节点进来就用它；
+        // 不拖则运行时自动在房卡余额右侧生成一个"刷新"按钮
+        refreshBtn: cc.Node
     },
 
     /**
@@ -69,6 +75,7 @@ cc.Class({
     },
 
     onLoad: function () {
+        console.log('[HALL] HallDialog.onLoad 开始执行');
         cc.log('[HallDialog] onLoad start');
         // 关键：进入大厅后停止尺寸检测，避免场景切换时尺寸调整干扰
         try {
@@ -86,7 +93,7 @@ cc.Class({
         cc.log('[HallDialog] scene:', scene ? 'found' : 'null');
         if (scene) {
             // 在场景中递归查找 bg 节点
-            var findBg = function(node) {
+            var findBg = function (node) {
                 if (!node) return null;
                 if (node.name === 'bg') {
                     var sp = node.getComponent(cc.Sprite);
@@ -117,14 +124,15 @@ cc.Class({
         // 下一帧再跑两次：避免 Widget 在 lateUpdate 阶段又回写一次旧尺寸
         try {
             let self = this;
-            setTimeout(function(){ try { self._forceFitLayout(); } catch(e){} }, 0);
-            setTimeout(function(){ try { self._forceFitLayout(); } catch(e){} }, 50);
-        } catch (e) {}
+            setTimeout(function () { try { self._forceFitLayout(); } catch (e) { } }, 0);
+            setTimeout(function () { try { self._forceFitLayout(); } catch (e) { } }, 50);
+        } catch (e) { }
 
         //界面数据更新，填充
         Global.MessageCallback.addListener('SelfEntryRoomPush', this);
         Global.MessageCallback.addListener('UpdateUserInfoUI', this);
         Global.MessageCallback.addListener('ReConnectSuccess', this);
+        console.log('[HALL] 全局 message 监听注册完成');
 
         // 广播组件暂时不加载，需要时再启用
         // let node = cc.instantiate(this.broadcastWidget);
@@ -132,17 +140,19 @@ cc.Class({
 
         // 播放背景音乐
         let hallMusic = cc.sys.localStorage.getItem("hallMusic");
-        Global.AudioManager.startPlayBgMusic("UI/Hall/Sound/" + (hallMusic === "hallMusic2"? "hall_bg_music2": "hall_bg_music1"));
+        Global.AudioManager.startPlayBgMusic("UI/Hall/Sound/" + (hallMusic === "hallMusic2" ? "hall_bg_music2" : "hall_bg_music1"));
+        console.log('[HALL] BGM 开始播放');
 
         this.checkJoinRoom();
         this.updatePlayerInfo();
+        console.log('[HALL] checkJoinRoom + updatePlayerInfo 完成');
 
         // 每次登录时重新获取定位信息
-        if (!!this.dialogParameters && this.dialogParameters.lastDialog === 'login'){
+        if (!!this.dialogParameters && this.dialogParameters.lastDialog === 'login') {
             Global.PlatformHelper.getLocation(function (err, result) {
-                if(!!err){
+                if (!!err) {
                     Global.API.hall.updateUserCoordinatesRequest("", "");
-                }else{
+                } else {
                     Global.API.hall.updateUserCoordinatesRequest(result.coordinates || "", result.location || "");
                 }
             });
@@ -171,13 +181,115 @@ cc.Class({
                 }, this);
             }
         }
+        // 房卡手动刷新按钮
+        this._setupRefreshBtn();
+        console.log('[HALL] HallDialog.onLoad 全部执行成功 ✅');
     },
 
     start: function () {
-        try { this._forceFitLayout(); } catch (e) { cc.warn('[HallDialog] start _forceFitLayout failed:', e); }
-	},
+        try {
+            this._forceFitLayout();
+            console.log('[HALL] HallDialog.start 执行完成');
+        } catch (e) {
+            console.error('[HALL] HallDialog.start 异常: ', e && e.message, e && e.stack);
+            cc.warn('[HallDialog] start _forceFitLayout failed:', e);
+        }
+    },
 
-    onDestroy: function() {
+    // 每次大厅显示(首次创建、从游戏/其他界面返回)都向服务端拉一次最新房卡余额,
+    // 避免创建房间/结算扣卡后, 本地 UserModel.roomCard 仍是旧值
+    onEnable: function () {
+        this.refreshRoomCardBalance();
+    },
+
+    /**
+     * 向服务端拉取最新房卡余额
+     * @param {boolean} isManual 是否为玩家手动点击刷新（手动时给出结果提示）
+     */
+    refreshRoomCardBalance: function (isManual) {
+        Global.API.hall.getRoomCardBalanceRequest(function (res) {
+            if (!cc.isValid(this)) { return; } // 响应回来时大厅可能已被销毁
+            let balance = Global.UserModel.parseRoomCardBalance(res);
+            if (isNaN(balance)) {
+                console.warn('[HALL] 房卡余额响应无法解析:', res);
+                if (isManual === true) { Global.DialogManager.addTipDialog("刷新失败，请稍后重试"); }
+                return;
+            }
+            if (Number(Global.UserModel.roomCard) !== balance) {
+                Global.UserModel.setProperties({ roomCard: balance });
+                this.updatePlayerInfo();
+                if (isManual === true) { Global.DialogManager.addTipDialog("房卡已更新：" + balance); }
+            } else if (isManual === true) {
+                Global.DialogManager.addTipDialog("房卡余额已是最新");
+            }
+        }.bind(this));
+    },
+
+    /**
+     * 初始化房卡刷新按钮：
+     * - 编辑器已指定 refreshBtn 则直接绑定；
+     * - 否则在 scoreText 同级下自动创建一个"刷新"按钮，紧贴余额右侧。
+     */
+    _setupRefreshBtn: function () {
+        if (this._refreshBtnBound) { return; } // onLoad 可能重入，避免重复绑定
+        this._refreshBtnBound = true;
+
+        if (!this.refreshBtn) {
+            if (!this.scoreText || !this.scoreText.node || !this.scoreText.node.parent) { return; }
+            let scoreNode = this.scoreText.node;
+
+            let btnNode = new cc.Node('refreshRoomCardBtn');
+            btnNode.setContentSize(72, 40);
+
+            let labelNode = new cc.Node('label');
+            labelNode.color = scoreNode.color.clone(); // 跟余额文字同色
+            let label = labelNode.addComponent(cc.Label);
+            label.string = '刷新';
+            label.fontSize = 24;
+            label.lineHeight = 30;
+            labelNode.parent = btnNode;
+
+            btnNode.parent = scoreNode.parent;
+            this.refreshBtn = btnNode;
+            this._autoRefreshBtn = true;
+        }
+
+        let btn = this.refreshBtn.getComponent(cc.Button);
+        if (!btn) {
+            btn = this.refreshBtn.addComponent(cc.Button);
+            btn.transition = cc.Button.Transition.SCALE;
+            btn.zoomScale = 0.9;
+        }
+        this.refreshBtn.on('click', function () {
+            Global.AudioManager.playCommonSoundClickButton();
+            this._doManualRefresh();
+        }, this);
+
+        this._layoutRefreshBtn();
+    },
+
+    // 自动生成的按钮：跟随余额文字宽度，放在其右侧
+    _layoutRefreshBtn: function () {
+        if (!this._autoRefreshBtn || !this.refreshBtn || !this.scoreText) { return; }
+        let scoreNode = this.scoreText.node;
+        try { this.scoreText._forceUpdateRenderData(true); } catch (e) { }
+        let right = scoreNode.x + scoreNode.width * (1 - scoreNode.anchorX);
+        let btn = this.refreshBtn;
+        btn.setPosition(right + 12 + btn.width * btn.anchorX, scoreNode.y);
+    },
+
+    // 手动刷新（带 2 秒冷却，防止连点刷接口）
+    _doManualRefresh: function () {
+        if (this._refreshing) {
+            Global.DialogManager.addTipDialog("刷新太频繁，请稍后再试");
+            return;
+        }
+        this._refreshing = true;
+        this.scheduleOnce(function () { this._refreshing = false; }, 2);
+        this.refreshRoomCardBalance(true);
+    },
+
+    onDestroy: function () {
         Global.MessageCallback.removeListener('SelfEntryRoomPush', this);
         Global.MessageCallback.removeListener('UpdateUserInfoUI', this);
         Global.MessageCallback.removeListener('ReConnectSuccess', this);
@@ -208,7 +320,7 @@ cc.Class({
                 if (w && typeof w.enabled !== 'undefined') { w.enabled = false; }
                 // 也兼容旧的 _enabled 直接赋值
                 if (w && typeof w._enabled !== 'undefined') { w._enabled = false; }
-            } catch (e) {}
+            } catch (e) { }
         };
 
         let root = this.node;
@@ -228,8 +340,8 @@ cc.Class({
         } catch (e) { cc.warn('[HallDialog] read target size failed:', e); }
 
         // 0) 先禁用子节点的 Widget，避免它们每帧重写我们的坐标和尺寸
-        let bgTop     = (root.children && root.children[1]) ? root.children[1] : null;
-        let userInfo  = (root.children && root.children[2]) ? root.children[2] : null;
+        let bgTop = (root.children && root.children[1]) ? root.children[1] : null;
+        let userInfo = (root.children && root.children[2]) ? root.children[2] : null;
         let centerBox = (root.children && root.children[3]) ? root.children[3] : null;
         let bottomBar = (root.children && root.children[4]) ? root.children[4] : null;
         _disableWidget(bgTop);
@@ -241,7 +353,7 @@ cc.Class({
         try {
             if (typeof root.setContentSize === 'function') { root.setContentSize(targetW, targetH); }
             else { root.width = targetW; root.height = targetH; }
-        } catch (e) {}
+        } catch (e) { }
 
         let halfW = targetW * 0.5;
         let halfH = targetH * 0.5;
@@ -256,7 +368,7 @@ cc.Class({
                 else { bgTop.width = targetW; bgTop.height = bh; }
                 if (typeof bgTop.setPosition === 'function') bgTop.setPosition(0, halfH - bh * 0.5);
                 else { bgTop.x = 0; bgTop.y = halfH - bh * 0.5; }
-            } catch (e) {}
+            } catch (e) { }
             // 强制 userInfo（顶栏内容区：头像+金币+ID+邀请按钮）
             if (userInfo) {
                 let uh = (typeof userInfo.height === 'number') ? userInfo.height : 73;
@@ -268,7 +380,7 @@ cc.Class({
                     } else {
                         userInfo.y = halfH - uh * 0.5;
                     }
-                } catch (e) {}
+                } catch (e) { }
             }
         }
 
@@ -281,8 +393,8 @@ cc.Class({
                 else { bottomBar.width = targetW; bottomBar.height = bh; }
                 if (typeof bottomBar.setPosition === 'function') bottomBar.setPosition(0, -(halfH - bh * 0.5));
                 else { bottomBar.x = 0; bottomBar.y = -(halfH - bh * 0.5); }
-                try { bottomBar.active = true; } catch (e) {}
-            } catch (e) {}
+                try { bottomBar.active = true; } catch (e) { }
+            } catch (e) { }
         }
 
         // 4) center（卡片父）：放在根节点中心 (0,0)，避免父容器尺寸变化时它的坐标 (249,-21)
@@ -291,18 +403,18 @@ cc.Class({
             try {
                 if (typeof centerBox.setPosition === 'function') centerBox.setPosition(0, 0);
                 else { centerBox.x = 0; centerBox.y = 0; }
-                try { centerBox.active = true; } catch (e) {}
-            } catch (e) {}
+                try { centerBox.active = true; } catch (e) { }
+            } catch (e) { }
         }
 
         cc.log('[HallDialog] _forceFitLayout applied: size=' + targetW + 'x' + targetH);
     },
 
-    messageCallbackHandler: function(router, data) {
+    messageCallbackHandler: function (router, data) {
         switch (router) {
             case 'SelfEntryRoomPush':
                 Global.GameHelper.enterGame(data.gameType, function (err, gameInfo) {
-                    if (!err){
+                    if (!err) {
                         Global.DialogManager.destroyAllDialog([gameInfo.gameDialog]);
                     }
                 }.bind(this));
@@ -314,15 +426,35 @@ cc.Class({
         }
     },
 
-    updatePlayerInfo: function() {
+    updatePlayerInfo: function () {
         //大厅
         this.nicknameText.string = Global.UserModel.convertNickname(Global.UserModel.nickname);
-        this.scoreText.string = Global.UserModel.gold;
+        console.log('Global.UserModel', Global.UserModel)
+        this.scoreText.string = Global.UserModel.roomCard;
         // 使用 HeadImgLoader 加载头像 (支持本地路径和远程 URL, 含兜底)
         Global.CCHelper.updateAvatarFrame(Global.UserModel.avatar, this.headIcon);
         this.uidLabel.string = "ID:" + Global.UserModel.uid;
 
+        function maskWalletAddress(
+            address,
+            start,
+            end
+        ) {
+            if (!address) return '';
+
+            if (address.length <= start + end) {
+                return address;
+            }
+
+            return `${address.slice(0, start)}...${address.slice(-end)}`;
+        }
+
         this.inviteBtn.active = Global.UserModel.inviteMsg.length > 0;
+
+        this.walletAddressLabel.string = maskWalletAddress(Global.UserModel.account, 4, 4);
+
+        // 余额文字宽度可能变化，重新摆放刷新按钮
+        this._layoutRefreshBtn();
     },
 
     checkJoinRoom: function () {
@@ -330,7 +462,7 @@ cc.Class({
         let roomID = Global.UserModel.roomID;
         if (!!roomID) {
             Global.DialogManager.addLoadingCircle(1);
-            Global.API.hall.joinRoomRequest(roomID, function () {}, function () {
+            Global.API.hall.joinRoomRequest(roomID, function () { }, function () {
                 Global.DialogManager.removeLoadingCircle();
             });
         }
@@ -343,23 +475,28 @@ cc.Class({
                 Global.DialogManager.createDialog('UI/UserInfo/UserInfoDialog');
                 break;
             case 'shop':
-            case 'addGold':
                 Global.DialogManager.addTipDialog("暂未开启，敬请期待");
                 break;
+            case 'addGold':
+                Global.DialogManager.createDialog('UI/Card/ExchangeCardDialog');
+                break;
             case 'createRoom':
-				Global.DialogManager.createDialog('UI/Room/CreateRoomDialog');
-				break;
+                Global.DialogManager.createDialog('UI/Room/CreateRoomDialog');
+                break;
             case 'joinRoom':
-				Global.DialogManager.createDialog('UI/Room/JoinRoomDialog');
-				break;
+                Global.DialogManager.createDialog('UI/Room/JoinRoomDialog');
+                break;
+            case 'exchangeCard':
+                Global.DialogManager.createDialog('UI/Card/ExchangeCardDialog');
+                break;
             case 'friends':
-				Global.DialogManager.createDialog("UI/Union/UnionList/UnionListDialog");
-				break;
+                Global.DialogManager.createDialog("UI/Union/UnionList/UnionListDialog");
+                break;
             case 'union':
                 Global.DialogManager.createDialog("UI/Union/UnionList/UnionListDialog");
                 break;
             case 'settings':
-                Global.DialogManager.createDialog("UI/Setting/SettingDialog", {type: "hall"});
+                Global.DialogManager.createDialog("UI/Setting/SettingDialog", { type: "hall" });
                 break;
             case 'realname':
                 Global.DialogManager.createDialog("UI/UserInfo/AuthDialog");
@@ -384,6 +521,12 @@ cc.Class({
                 break;
             case 'record':
                 Global.DialogManager.createDialog('UI/Record/GameRecordDialog');
+                break;
+            case 'exchangeRecord':
+                Global.DialogManager.createDialog('UI/Card/ExchangeRecordDialog');
+                break;
+            case 'refreshCard':
+                this._doManualRefresh();
                 break;
         }
     }

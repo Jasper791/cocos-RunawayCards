@@ -570,6 +570,15 @@ api.joinRoomRequest = function (joinRoomID, cbRouter, cbFail){
     Global.NetworkManager.send(router, requestData, cbRouter || 'JoinRoomResponse', cbFail);
 };
 
+// ===================== [新增-找回房间] END =======================
+
+// 查房卡余额
+api.getRoomCardBalanceRequest = function (cbRouter) {
+    let router = 'game.unionHandler.getRoomCardBalance';
+    let requestData = {};
+    Global.NetworkManager.send(router, requestData, cbRouter || 'GetRoomCardBalanceResponse');
+}
+
 // --------------------------------------------其他相关------------------------------------------
 api.readEmailRequest = function(emailID, cbRouter){
     let router = 'hall.emailHandler.readEmail';
@@ -597,4 +606,24 @@ api.getNetworkDelay = function (cbSuccess) {
     }, function () {
         Global.Utils.invokeCallback(cbSuccess, {code: 0, msg: {delayTime: 1000}});
     });
+};
+
+
+// ----------------房卡兑换--------------------
+// 获取兑换配置
+api.getExchangeConfig = function (cbRouter) {
+    let router = 'hall.exchangeHandler.getTokenConfig';
+    Global.NetworkManager.send(router, {}, cbRouter || 'GetExchangeConfigResponse');
+};
+
+// 获取兑换记录
+api.getDepositListRequest = function (address, page, size, pageSize, cbRouter) {
+    let router = 'hall.exchangeHandler.getDepositList';
+    let requestData = {
+        address: address,
+        page: page,
+        size: size,
+        pageSize: pageSize
+    };
+    Global.NetworkManager.send(router, requestData, cbRouter);
 };

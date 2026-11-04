@@ -7395,7 +7395,7 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 2400,
+      "width": 1920,
       "height": 77
     },
     "_anchorPoint": {
@@ -7478,7 +7478,7 @@
       "__type__": "TypedArray",
       "ctor": "Float64Array",
       "array": [
-        -846,
+        -606,
         40,
         0,
         0,
@@ -8152,7 +8152,7 @@
       "__type__": "TypedArray",
       "ctor": "Float64Array",
       "array": [
-        -740,
+        -500,
         40,
         0,
         0,
@@ -9010,8 +9010,8 @@
     "alignMode": 0,
     "_target": null,
     "_alignFlags": 44,
-    "_left": -240,
-    "_right": -240,
+    "_left": 0,
+    "_right": 0,
     "_top": 0,
     "_bottom": 100,
     "_verticalCenter": 0,

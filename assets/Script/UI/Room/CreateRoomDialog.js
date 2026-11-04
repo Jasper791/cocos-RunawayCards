@@ -74,7 +74,7 @@ cc.Class({
 			trustTm:        30,    /* 托管时间 */
 			xiaojuTrust:    false, /* 小局托管 */
 			canWatch:       false,
-			payType:        Global.Enum.roomPayType.AAZHIFU, /* P1 修复: PDK 分支明确默认支付方式 */
+			payType:        Global.Enum.roomPayType.WOZHIFU, /* P1 修复: PDK 分支明确默认支付方式 */
 			fourTakeTwo:    false, /* 四代二 */
 			fourTakeThree:  false, /* 四代三 */
 			ThreeABomb:     false, /* 三A算炸 */ 

@@ -1,0 +1,188 @@
+let roomProto         = require('../../API/RoomProto');
+let roomAPI           = require('../../API/RoomAPI');
+var RoomMessageRouter = 'game.gameHandler.roomMessageNotify';
+
+cc.Class({
+    extends: cc.Component,
+
+    properties: {
+        rowTitleNode: cc.Node,
+        resultInfoItemArr: [cc.Node],
+        lostNode: cc.Node,
+        winNode: cc.Node,
+        frameBg: cc.Node,
+        btnNode: cc.Node,
+        rowTitleGold: cc.Label,
+    },
+
+    onLoad () {
+		this.tick = 30;
+        let resultData = this.dialogParameters.resultData;
+        let myChairID = this.dialogParameters.myChairID;
+        this.showAnimation(resultData.winChairID === myChairID);
+
+        if (resultData.winChairID === myChairID){
+            this.lostNode.active = false;
+            this.winNode.active = true;
+        } 
+		else {
+            this.lostNode.active = true;
+            this.winNode.active = false;
+        }
+
+		let item = cc.find('Item', this.node);
+		for (let i = 0; i < 3; ++i) {
+			if (resultData.nicknameArr[i] == null) {
+				continue;
+			}
+			let node = cc.instantiate(item);
+			node.parent = cc.find('Layout', this.node);
+			node.active = true;
+
+			let nameLabel = cc.find('name', node).getComponent(cc.Label);
+			nameLabel.string = Global.UserModel.convertNickname(resultData.nicknameArr[i]);
+
+			let idLabel = cc.find('id', node).getComponent(cc.Label);
+			idLabel.string = 'ID:' + (resultData.idArr[i] || '');
+
+			let headSprite = cc.find('head', node).getComponent(cc.Sprite);
+			Global.CCHelper.updateSpriteFrame(resultData.headArr[i], headSprite);
+
+			let card = cc.find('Card', node);
+			// ========== 修复: resultData.allHandCards[i].concat is not a function ==========
+			// 跑得快服务端 allHandCards[i] 是一维牌值数组(number 元素), 原代码按斗地主二维
+			// (按手数分组)遍历 → number.concat 抛 TypeError 中断 onLoad → 结算面板内容显示不全.
+			let handCards = (resultData.allHandCards && Array.isArray(resultData.allHandCards[i])) ? resultData.allHandCards[i] : [];
+			for (let j = 0; j < handCards.length; ++j) {
+				if (handCards[j] == null) { continue; }
+				let cardNode = cc.instantiate(card);
+				cardNode.parent = cc.find('Layout', node);
+				cardNode.active = true;
+				cardNode.y = 0;
+				Global.CCHelper.updateSpriteFrame('Game/Cards/' + handCards[j], cardNode.getComponent(cc.Sprite));
+			}
+
+			// ========== 修复: 本局得分显示防御 ==========
+			// 原代码 gold 为 undefined 时 loseLabel.string = undefined → Cocos 2.4 显示为空白,
+			// 且 win/lose 节点 active 状态可能残留. 现明确三态互斥: 正数显示 +N / 负数显示 -N / 无数据隐藏.
+			let gold = (resultData.winArr && resultData.winArr[i] != null) ? resultData.winArr[i] : null;
+			let winLabel = cc.find('win', node).getComponent(cc.Label);
+			let loseLabel = cc.find('lose', node).getComponent(cc.Label);
+			if (gold != null && gold > 0) {
+				winLabel.node.active = true;
+				loseLabel.node.active = false;
+				winLabel.string = '+' + gold;
+			}
+			else if (gold != null && gold < 0) {
+				winLabel.node.active = false;
+				loseLabel.node.active = true;
+				loseLabel.string = String(gold);
+			}
+			else {
+				winLabel.node.active = false;
+				loseLabel.node.active = false;
+			}
+
+			let restArr = (resultData.allCardArr && Array.isArray(resultData.allCardArr[i])) ? resultData.allCardArr[i] : [];
+			let restLabel = cc.find('rest', node).getComponent(cc.Label);
+			restLabel.string = '剩余牌数：' + restArr.length;
+
+			// ========== 修复: "炸弹数：undefined" ==========
+			// 原代码读 resultData.bombArr[i], 但服务端 bombArr=BombChairIDs 是"出过炸弹的 chairID 去重列表",
+			// 按座位索引取值语义完全错位 → 大多数座位取到 undefined.
+			// 服务端已新增 bombCountArr(每人实际出炸弹次数), 此处改读它, 缺失时兜底 0.
+			let bombCount = (resultData.bombCountArr && resultData.bombCountArr[i] != null) ? resultData.bombCountArr[i] : 0;
+			let bombLabel = cc.find('bomb', node).getComponent(cc.Label);
+			bombLabel.string = '炸弹数：' + bombCount;
+
+			cc.find('icon', node).active = (resultData.winChairID == i);
+		}
+
+		if (resultData.idArr[2] == null) { /* 两个玩家 */
+			// ========== 防御: 2 人局 chair2 不存在, allCardArr[2] 为 undefined 时 for...of 抛 TypeError 中断 onLoad ==========
+			let restCards = (resultData.allCardArr && Array.isArray(resultData.allCardArr[2])) ? resultData.allCardArr[2] : [];
+			let restLayout = cc.find('Rest/RestCards', this.node);
+			let item = cc.find('card', restLayout);
+			for (let card of restCards) {
+				let node = cc.instantiate(item);
+				Global.CCHelper.updateSpriteFrame('Game/Cards/'+card, node.getComponent(cc.Sprite));
+				node.parent = restLayout;
+				node.active = true;
+			}
+			cc.find('Rest', this.node).active = true;
+		}
+
+		if (this.dialogParameters.isBureauFull) {
+			cc.find('btnNode', this.node).active = false;
+			cc.find('ContinueBtn', this.node).active = true;
+		}
+    },
+
+    onBtnClick: function (event, parameters) {
+		Global.AudioManager.playCommonSoundClickButton();
+		if(parameters === 'ready'){
+			if (!this.dialogParameters.isBureauFull) {
+				roomAPI.roomMessageNotify(roomProto.userReadyNotify());
+			}
+			else {
+				if (this.dialogParameters.pdkMainDialog.showPDKAllResultFuc) {
+					this.dialogParameters.pdkMainDialog.showPDKAllResultFuc();
+				}
+			}
+			Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
+		}
+		else if(parameters === 'exit'){
+			if (this.dialogParameters.isBureauFull && this.dialogParameters.pdkMainDialog.showPDKAllResultFuc) {
+				this.dialogParameters.pdkMainDialog.showPDKAllResultFuc();
+			}
+			Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
+		}
+	},
+
+    showAnimation: function (isWin) {
+        {
+            let title = null;
+            if (isWin){
+                title = this.winNode.getChildByName('titleBg');
+            }else{
+                title = this.lostNode.getChildByName('titleBg');
+            }
+            title.scale = 3;
+            let action = cc.scaleTo(0.3, 1);
+            action.easing(cc.easeIn(3));
+            title.runAction(action);
+        }
+        {
+            // ========== 用户反馈: 结算面板内容显示太快前延迟过长 (原 0.3~0.7s 起步渐显, 玩家感觉"很长时间才显示") ==========
+            // 压缩: 背景立即淡入 / 表头 0.1s / 结果行 0.15s 起步, 全部内容 0.3s 内可见; 标题缩放保留 (0.3s 视觉冲击)
+            this.frameBg.opacity = 0;
+            this.frameBg.runAction(cc.sequence([cc.delayTime(0.05), cc.fadeTo(0.2, 100)]));
+        }
+        {
+            this.rowTitleNode.runAction(cc.sequence([cc.hide(), cc.delayTime(0.1), cc.show()]));
+            for (let i = 0; i < 3; ++i){
+                let node = this.resultInfoItemArr[i];
+                node.opacity = 0;
+                node.runAction(cc.sequence([cc.delayTime(0.15 + i * 0.05), cc.fadeIn(0.15)]));
+            }
+        }
+        /*{
+            this.btnNode.scale = 0.1;
+            let action1 = cc.scaleTo(0.3, 1);
+            action1.easing(cc.easeBackIn());
+            this.btnNode.runAction(cc.sequence([cc.delayTime(1.5), action1]));
+        }*/
+    },
+
+	update: function (dt) {
+		if (this.dialogParameters.isDismissing()) { return; }
+		this.tick -= dt;
+		let second = Math.floor(this.tick);
+		if (second <= 0) {
+			cc.find('btnNode/Clock', this.node).active = false;
+		}
+		else {
+			cc.find('btnNode/Clock/Label', this.node).getComponent(cc.Label).string = second;
+		}
+	},
+});

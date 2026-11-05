@@ -12,7 +12,7 @@ let WEB_PRODUCTION = false;
 module.exports = {
     // ==================== 调试与模式 ====================
     // 是否为测试包(测试包则可以在登录界面切换服务器连接地址)
-	debug: DEBUG,
+    debug: DEBUG,
     // 开发模式(开发模式标识，开发时特有功能可用该标识控制，正式版本必须为false)
     development: false,
 
@@ -45,15 +45,15 @@ module.exports = {
 
     // 当前使用的服务器地址（默认远程测试服，Nginx已配置CORS和SSL）
     // gateServerAddress: "https://gate-api-pre.richmanstudios.com",
-    gateServerAddress:isProduct ? prodHttpUrl: testHttpUrl,
+    gateServerAddress: isProduct ? prodHttpUrl : testHttpUrl,
     // wsServerAddress: "wss://ws-connector-pre.richmanstudios.com",
-    wsServerAddress: isProduct ? prodWsUrl: testWsUrl,
+    wsServerAddress: isProduct ? prodWsUrl : testWsUrl,
     // 是否使用 Constant.js 中的 WS 地址（true=覆盖服务端返回，false=使用服务端返回）
     useConstantWS: true,
 
     // 网页服务器(默认网页服务器) - 指向 gate 服务的 HTTP 端口 (用于加载静态资源如头像)
     // webServerAddress: 'https://gate-api-pre.richmanstudios.com',
-    webServerAddress:isProduct ? prodHttpUrl: testHttpUrl,
+    webServerAddress: isProduct ? prodHttpUrl : testHttpUrl,
     // 热更新服务器(默认热更新)
     hotUpdateAddress: DEBUG ? 'https://gate-api-pre.richmanstudios.com/game-static/hot-update' : 'https://gate-api-pre.richmanstudios.com/game-static/hot-update',
     // 模拟微信账号配置文件地址
@@ -72,12 +72,15 @@ module.exports = {
     designSize: cc.Size(1920, 1080),
     // 游戏主界面
     gameDialogList: [
-        {gameType: enumeration.gameType.SZ, gameDialog: "Game/Sanzhang/SZMainDialog", loadDirArr: ["Game/Sanzhang"]},
+        { gameType: enumeration.gameType.SZ, gameDialog: "Game/Sanzhang/SZMainDialog", loadDirArr: ["Game/Sanzhang"] },
+        {
+            gameType: enumeration.gameType.PDK, gameDialog: "Game/PaoDeKuai/PDKMainDialog", loadDirArr: ["Game/PaoDeKuai"]
+        }
     ],
 
     // ==================== 社交与日志 ====================
     // 聊天间隔时间
-	chatCool: 3,
+    chatCool: 3,
     // 刷新联盟间隔时间
     updateUnionTime: 3,
     // 是否启用日志报告

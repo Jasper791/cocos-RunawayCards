@@ -216,7 +216,12 @@ logic.getCardType = function (cardDataArr, gameRule) {
 			return gameProto.cardType.THREE_LINE_TAKE_ONE;
 		}
 		if (maxLineCount * 5 === cardCount) {
-			return gameProto.cardType.THREE_LINE_TAKE_TWO;
+			// ========== 三带二 = 三张 + 等量"对子" (与 getRestCardsType 保持一致) ==========
+			// 原先未校验带牌成对, 333+5+7 被判为三带二, 客户端放行后被服务端拒绝, 造成界面不同步.
+			if (analyseResult.doubleCardData.length === maxLineCount*2) {
+				return gameProto.cardType.THREE_LINE_TAKE_TWO;
+			}
+			return gameProto.cardType.ERROR;
 		}
 		return gameProto.cardType.ERROR;
 	}

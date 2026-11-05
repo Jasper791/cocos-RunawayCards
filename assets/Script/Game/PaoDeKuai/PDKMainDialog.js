@@ -128,6 +128,9 @@ cc.Class({
 		try { unionID = this.roomCreatorInfo && this.roomCreatorInfo.unionID; } catch(e) {}
 		// 先移除 loading 圈, 防止 destroy 自身失败后界面继续卡死
 		Global.DialogManager.removeLoadingCircle();
+		// 【修复】返回大厅前必须先关闭总结算弹窗(PDKAllResult), 否则弹窗残留在大厅上方,
+		// 大厅里会出现多余的"返回大厅/微信分享"按钮
+		this._closeAllResultDialog();
 		try { Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKMainDialog'); } catch(e) {}
 		if (isUnionCreate) {
 			Global.DialogManager.createDialog("UI/Union/UnionMain/UnionMainDialog", {unionID: unionID});
@@ -139,9 +142,28 @@ cc.Class({
 						Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
 					}
 				} catch(e) {}
+				this._closeAllResultDialog();
 				Global.DialogManager.removeLoadingCircle();
 			}.bind(this));
 		}
+	},
+
+	// 关闭总结算弹窗
+	_closeAllResultDialog: function () {
+		try {
+			if (Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKAllResult')) {
+				Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKAllResult');
+			}
+		} catch(e) {}
+	},
+
+	// 非用户主动触发的回大厅(服务器推送/断线重连等):
+	// 总结算弹窗正在显示时不自动跳转, 等玩家在弹窗里点"返回大厅"(会走 enterHall 先关弹窗再回大厅)
+	_autoEnterHall: function () {
+		let showing = false;
+		try { showing = Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKAllResult'); } catch(e) {}
+		if (showing) return;
+		this.enterHall();
 	},
 
     messageCallbackHandler: function(router, msg) {
@@ -298,7 +320,7 @@ cc.Class({
 				if (this.showPDKAllResultFuc) {
 					this.showPDKAllResultFuc();
 				} else {
-					this.enterHall();
+					this._autoEnterHall();
 				}
 			}
 		}
@@ -310,11 +332,11 @@ cc.Class({
 					roomAPI.roomMessageNotify(roomProto.getRoomSceneInfoNotify());
 				}.bind(this), function () {
 					// Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKMainDialog');
-					this.enterHall();
+					this._autoEnterHall();
 				}.bind(this));
 			} else {
 				// Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKMainDialog');
-				this.enterHall();
+				this._autoEnterHall();
 			}
 		}
 		else if(router == 'UpdateGameBg') {
@@ -649,19 +671,48 @@ cc.Class({
 	// 以 Head2/Head3 的 active 为唯一数据源同步, cc.find 空防御避免节点缺失报错.
 	_updateSideUserInfoVisibility: function () {
 		try {
+			// 以 roomUserInfoArr 的真实入座情况为唯一数据源 (Head2/Head3 本身 active 恒为 true, 不能当依据)
+			let my = (this.myChairID != null && this.myChairID >= 0) ? this.myChairID : 0;
 			let pairs = [
-				{ side: 'rightUserInfo', head: 'Head2' },
-				{ side: 'leftUserInfo', head: 'Head3' },
+				{ side: 'rightUserInfo', uiIndex: 1 },
+				{ side: 'leftUserInfo',  uiIndex: 2 },
 			];
 			for (let p of pairs) {
 				let sideNode = cc.find(p.side, this.node);
-				let headNode = cc.find(p.head, this.node);
-				if (sideNode && headNode) {
-					sideNode.active = headNode.active;
-				}
+				if (!sideNode) continue;
+				let chairID = (my + p.uiIndex) % 3;
+				let maxP = (this.gameRule && this.gameRule.maxPlayerCount) ? Number(this.gameRule.maxPlayerCount) : 3;
+				let sideUser = this.roomUserInfoArr[chairID];
+				sideNode.active = !!sideUser && chairID < maxP;
+				if (sideNode.active) this._fillSideUserInfo(sideNode, sideUser);
 			}
 		} catch (e) {
 			cc.warn('[_updateSideUserInfoVisibility] err:', e);
+		}
+	},
+
+	// rightUserInfo / leftUserInfo 自带 nickname / gold / iconBg 子节点, 之前无人写入, 一直显示 prefab 默认的"玩家名字 10000".
+	// 这里按真实玩家数据填充. 节点缺失一律静默跳过.
+	_fillSideUserInfo: function (sideNode, user) {
+		try {
+			if (!sideNode || !user || !user.userInfo) return;
+			let info = user.userInfo;
+			let nickNode = cc.find('nickname', sideNode);
+			let nickLabel = nickNode && nickNode.getComponent(cc.Label);
+			if (nickLabel) nickLabel.string = Global.UserModel.convertNickname(info.nickname);
+			let goldNode = cc.find('gold', sideNode);
+			let goldLabel = goldNode && goldNode.getComponent(cc.Label);
+			if (goldLabel) goldLabel.string = Math.floor(info.score);
+			let iconBg = cc.find('iconBg', sideNode);
+			if (iconBg) {
+				// 优先找名字像头像的子节点; 没有就取最后一个带 Sprite 的子节点 (不动 iconBg 自己的边框图)
+				let cand = iconBg.children.filter(function (c) { return !!c.getComponent(cc.Sprite); });
+				let target = cand.find(function (c) { return /icon|head|avatar|photo/i.test(c.name); }) || cand[cand.length - 1];
+				if (target) Global.CCHelper.updateSpriteFrame(info.avatar, target.getComponent(cc.Sprite));
+				else cc.warn('[_fillSideUserInfo] iconBg 下没有带 Sprite 的子节点');
+			}
+		} catch (e) {
+			cc.warn('[_fillSideUserInfo] err:', e);
 		}
 	},
 
@@ -722,6 +773,7 @@ cc.Class({
 	},
 
     resetGame: function (isRetainReady) {
+        this._tableDirty = false; // 桌面已清, 不再需要结算后补清
         // 清除所有头像高亮 (进入 reset 态, 没有人在出牌)
         this.setTurnLight(-1);
         // 清除手牌
@@ -772,12 +824,12 @@ cc.Class({
 		this.goldLabelArr[index].string = Math.floor(roomUserInfo.userInfo.score); 
         Global.CCHelper.updateSpriteFrame(roomUserInfo.userInfo.avatar, this.userIconSpriteArr[index]);
         if (index > 0) this.nicknameLabelArr[index].node.parent.active = true;
-		this._updateSideUserInfoVisibility();
 
         if ((roomUserInfo.userStatus & roomProto.userStatusEnum.READY) !== 0 && (roomUserInfo.userStatus & roomProto.userStatusEnum.PLAYING) === 0){
             this.onUserReady(roomUserInfo.chairID);
         }
         this.roomUserInfoArr[roomUserInfo.chairID] = roomUserInfo;
+		this._updateSideUserInfoVisibility();
 		this.offlineNodeArr[index].active = (roomUserInfo.userStatus&roomProto.userStatusEnum.OFFLINE) > 0;
 		// 自己的信息到达 (进房首绑/重连恢复/信息变更) → 同步 bottomBg 底部信息栏
 		if (roomUserInfo.chairID === this.myChairID) {
@@ -821,12 +873,12 @@ cc.Class({
         }else{
             let index = this.getUserChairIndex(roomUserInfo.chairID);
             this.nicknameLabelArr[index].node.parent.active = false;
-			this._updateSideUserInfoVisibility();
 
             // 显示准备状态
             this.showTipNodeArr[index].getChildByName('ready').active = false;
 
             this.roomUserInfoArr[roomUserInfo.chairID] = null;
+			this._updateSideUserInfoVisibility();
 
 			// 离开的若是房主, 还需要重新刷新房主角标.
 			// (换房主/解散/下局等场景再触发其他 push 时会再次刷新, 这里先保证角标不一致)
@@ -875,7 +927,8 @@ cc.Class({
 			}
 			let icon = cc.find('bottomBg/icon', this.node);
 			if (icon && icon.isValid) {
-				Global.CCHelper.updateSpriteFrame(user.userInfo.avatar, icon.getComponent(cc.Sprite));
+				let iconSprite = icon.getComponent(cc.Sprite) || icon.getComponentInChildren(cc.Sprite);
+				if (iconSprite) Global.CCHelper.updateSpriteFrame(user.userInfo.avatar, iconSprite);
 			}
 		} catch (e) {
 			console.error('[PDKMainDialog.updateBottomBgUserInfo] err:', e);
@@ -898,6 +951,7 @@ cc.Class({
 	},
 
     onGameStart: function (curChairID, selfCardDataArr) {
+		this._tableDirty = false;
 		this.setBanker(curChairID);
         if (this.handCardWidgetCtrl.getAllCard().length !== 0){
             this.handCardWidgetCtrl.resetWidget();
@@ -1451,8 +1505,38 @@ cc.Class({
 				}.bind(this));
 				cc.find('ready', this.node).active = true && (this.curBureau < this.gameRule.bureau);
 				this.updateUserInfo(); // 刷新用户信息
+				this._watchResultDialogClose();
 			}.bind(this), 0);
 		/* }  */
+	},
+
+	// ========== 修复: 下一局准备页面残留上局数据 (出牌区 / 对手亮牌 / 自己手牌 / 报单警报) ==========
+	// 原因: onGameResult 为了让结算框背后能看到最终牌面, 没有清桌面; 而清理只发生在"自己点准备"(onUserReady -> resetGame).
+	// 玩家关闭结算框后停在准备页, 看到的仍是上一局的牌. 这里在结算框关闭后补清一次桌面 (保留已准备的标记).
+	_watchResultDialogClose: function () {
+		this._tableDirty = true;
+		this._resultDlgSeen = false;
+		this._resultDlgWait = 0;
+		this.unschedule(this._checkResultDialogClosed);
+		this.schedule(this._checkResultDialogClosed, 0.2);
+	},
+
+	_checkResultDialogClosed: function () {
+		let exist = false;
+		try { exist = Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKResultDialog'); } catch (e) {}
+		if (exist) {
+			this._resultDlgSeen = true;
+			this._resultDlgWait = 0;
+			return;
+		}
+		this._resultDlgWait += 0.2;
+		if (this._resultDlgSeen || this._resultDlgWait > 3) {
+			this.unschedule(this._checkResultDialogClosed);
+			// 已被 resetGame / onGameStart 清过 (自己已点准备, 甚至新局已开始) 则不能再清, 否则会清掉新局手牌
+			if (this._tableDirty && this.gameInited) {
+				this.resetGame(true);
+			}
+		}
 	},
 
 	autoOutCard: function () {

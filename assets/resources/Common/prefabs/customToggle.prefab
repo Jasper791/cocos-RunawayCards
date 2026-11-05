@@ -545,43 +545,6 @@
     "sync": false
   },
   {
-    "__type__": "d68f4+oQpZJ/K1Wh3xL4/zT",
-    "_name": "",
-    "_objFlags": 0,
-    "node": {
-      "__id__": 1
-    },
-    "_enabled": true,
-    "toggle": {
-      "__id__": 2
-    },
-    "checkmark": {
-      "__id__": 6
-    },
-    "label": {
-      "__id__": 12
-    },
-    "isOn": false,
-    "onColor": {
-      "__type__": "cc.Color",
-      "r": 255,
-      "g": 255,
-      "b": 255,
-      "a": 255
-    },
-    "offColor": {
-      "__type__": "cc.Color",
-      "r": 120,
-      "g": 120,
-      "b": 120,
-      "a": 255
-    },
-    "spacing": 10,
-    "paddingLeft": 0,
-    "paddingRight": 0,
-    "_id": ""
-  },
-  {
     "__type__": "cc.Button",
     "_name": "",
     "_objFlags": 0,
@@ -649,6 +612,43 @@
     "_N$target": {
       "__id__": 1
     },
+    "_id": ""
+  },
+  {
+    "__type__": "0b81fkjz0VHiria+ZNK26d9",
+    "_name": "",
+    "_objFlags": 0,
+    "node": {
+      "__id__": 1
+    },
+    "_enabled": true,
+    "toggle": {
+      "__id__": 2
+    },
+    "checkmark": {
+      "__id__": 6
+    },
+    "label": {
+      "__id__": 12
+    },
+    "isOn": false,
+    "onColor": {
+      "__type__": "cc.Color",
+      "r": 255,
+      "g": 255,
+      "b": 255,
+      "a": 255
+    },
+    "offColor": {
+      "__type__": "cc.Color",
+      "r": 120,
+      "g": 120,
+      "b": 120,
+      "a": 255
+    },
+    "spacing": 10,
+    "paddingLeft": 0,
+    "paddingRight": 0,
     "_id": ""
   },
   {

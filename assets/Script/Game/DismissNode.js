@@ -37,6 +37,7 @@ cc.Class({
 			}
 			else {
 				cc.find('jiesan', node).active = false;
+				Global.DialogManager.addTipDialog((data.nameArr[i] || '有玩家') + ' 拒绝解散房间');
 				Global.DialogManager.destroyDialog('Game/DismissNode');
 				return;
 			}
@@ -71,6 +72,8 @@ cc.Class({
 		}
 		else if (param == 'jujue') {
 			Global.NetworkManager.notify(RoomMessageRouter, RoomProto.getAskForDismissNotifyData(false));
+			Global.DialogManager.addTipDialog('已拒绝解散房间');
+			Global.DialogManager.destroyDialog('Game/DismissNode');   // 本地立即关闭, 不等服务端
 		}
 	},
 

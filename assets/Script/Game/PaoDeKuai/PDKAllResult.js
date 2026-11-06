@@ -69,19 +69,16 @@ cc.Class({
 	onButtonClick: function (event, param) {
         Global.AudioManager.playCommonSoundClickButton();
 		if (param == 'back') {
-			if (this.dialogParameters.isUnionCreate) {
-				Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKAllResult');
-				if (this.dialogParameters.roomDismissReason != enumeration.gameRoomDismissReason.UNION_OWNER_DISMISS) {
-					Global.NetworkManager.notify(RoomMessageRouter, RoomProto.userLeaveRoomNotify());
-				}
-				else {
-					this.dialogParameters.enterHall();
-				}
+			Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKAllResult');
+			// 联盟房间且非盟主解散时, 先通知服务端离开房间
+			if (this.dialogParameters.isUnionCreate &&
+				this.dialogParameters.roomDismissReason != enumeration.gameRoomDismissReason.UNION_OWNER_DISMISS) {
+				Global.NetworkManager.notify(RoomMessageRouter, RoomProto.userLeaveRoomNotify());
 			}
-			else {
-				Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKAllResult');
-				this.dialogParameters.enterHall();
-			}
+			// 【修复】无论哪种房间, 都直接 enterHall (关闭所有弹窗 + 销毁 PDKMainDialog + 回大厅/联盟主界面).
+			// 原逻辑联盟分支只发 leave 通知, 依赖 USER_LEAVE_ROOM_PUSH → _autoEnterHall 回大厅,
+			// 但 _allResultShowing 标记一直为 true 导致 _autoEnterHall 被拦截, 玩家停留在房间界面.
+			this.dialogParameters.enterHall();
 		}
 		else if(param == 'share') {
 			let imgPath = Global.CCHelper.capScreen(this.node);

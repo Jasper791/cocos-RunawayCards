@@ -71,6 +71,7 @@ cc.Class({
         Global.MessageCallback.addListener('GAME_EVENT', this);
         Global.MessageCallback.addListener('UpdateGameBg', this);
 		Global.MessageCallback.addListener('UpdateGameCardBg', this);
+		Global.MessageCallback.addListener('SettingRequestExitGame', this);
         
         // 获取场景
         this.scheduleOnce(function () {
@@ -123,6 +124,7 @@ cc.Class({
         Global.MessageCallback.removeListener('GAME_EVENT', this);
         Global.MessageCallback.removeListener('UpdateGameBg', this);
 		Global.MessageCallback.removeListener('UpdateGameCardBg', this);
+		Global.MessageCallback.removeListener('SettingRequestExitGame', this);
     },
 
 	enterHall: function () {
@@ -199,6 +201,10 @@ cc.Class({
 	},
 
     messageCallbackHandler: function(router, msg) {
+        if (router === 'SettingRequestExitGame') {
+            this.onSettingRequestExit();
+            return;
+        }
         if(router === 'RoomMessagePush') {
             if(msg.type === roomProto.USER_LEAVE_ROOM_RESPONSE) {
                 if(msg.data.chairID === this.myChairID) {
@@ -265,11 +271,10 @@ cc.Class({
 				this.roomDismissReason = msg.data.reason;
 			}
 			else if(msg.type === roomProto.ASK_FOR_DISMISS_PUSH) {
-				this.askForExitArr = msg.data.chairIDArr;
-				if (msg.data.chairIDArr.indexOf(false) != -1) {
-					this.askForExitArr = null;
-				}
+				let refused = msg.data.chairIDArr.indexOf(false) != -1;
+				this.askForExitArr = refused ? null : msg.data.chairIDArr;
 				if (this._hallEntered) return; // 已回大厅, 不再弹解散窗口
+				if (refused) return; // 有人拒绝: 弹窗由 DismissNode 自己关闭, 这里不再创建
 				if (!Global.DialogManager.isDialogExit('Game/DismissNode')) {
 					msg.data.myChairID = this.myChairID;
 					Global.DialogManager.createDialog('Game/DismissNode', msg.data, function (dialog) {
@@ -2110,6 +2115,17 @@ cc.Class({
 			'高级：': (gameRule.canTrust? '托管':'不托管') + (gameRule.fourTakeTwo? ' 允许4带2':'') + (gameRule.fourTakeThree? ' 允许4带3':'') + (gameRule.ThreeABomb? ' 三A算炸':'') + (gameRule.chaizhadan? ' 可拆炸弹':'不可拆炸弹') + (gameRule.hongtao10? ' 红桃10双倍':''),
 		};
 		return rule;
+	},
+
+	// 设置弹窗里的"解散房间"(SettingRequestExitGame). 设置弹窗已二次确认, 这里不再弹确认框
+	onSettingRequestExit: function () {
+		if (!this.gameInited) return;
+		if (!this.gameStarted) {
+			Global.NetworkManager.notify(RoomMessageRouter, roomProto.userLeaveRoomNotify());
+		} else {
+			Global.NetworkManager.notify(RoomMessageRouter, roomProto.getAskForDismissNotifyData(true));
+		}
+		Global.DialogManager.addLoadingCircle();
 	},
 
 	onExitClick: function (event, param) {

@@ -653,8 +653,8 @@ cc.Class({
 		let reviewOn = !(this.gameRule && this.gameRule.isReview === false);
 		let chatNode = cc.find('ChatNode', this.node);
 		if (chatNode) { chatNode.active = chatOn; }
-		let huikanBtn = cc.find('Setting/Layout/HuikanButton', this.node);
-		if (huikanBtn) { huikanBtn.active = reviewOn; }
+		// let huikanBtn = cc.find('Setting/Layout/HuikanButton', this.node);
+		// if (huikanBtn) { huikanBtn.active = reviewOn; }
 		let tuoBtn = cc.find('Setting/Layout/TuoButton', this.node);
 		if (tuoBtn) { tuoBtn.active = !!(this.gameRule && this.gameRule.canTrust); }
 		

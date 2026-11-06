@@ -13482,7 +13482,7 @@
   },
   {
     "__type__": "cc.Node",
-    "_name": "Button",
+    "_name": "RfreshButton",
     "_objFlags": 0,
     "_parent": {
       "__id__": 359
@@ -13897,8 +13897,8 @@
     },
     "_contentSize": {
       "__type__": "cc.Size",
-      "width": 140,
-      "height": 140
+      "width": 80,
+      "height": 80
     },
     "_anchorPoint": {
       "__type__": "cc.Vec2",

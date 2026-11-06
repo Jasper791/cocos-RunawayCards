@@ -6,6 +6,11 @@ let enumeration       = require('../../Constant/enumeration');
 var RoomMessageRouter = 'game.gameHandler.roomMessageNotify';
 var GameMessageRouter = 'game.gameHandler.gameMessageNotify';
 
+// 轮到自己时, 自己上一手出牌上移的距离 (像素, Cocos y 轴向上为正).
+// 110: 越过 不出/提示/出牌 按钮行, 可按实际界面微调.
+// 注意: cc.Class 里不能直接写非函数成员(会报 Unknown type), 所以放在模块级常量.
+const SELF_OUT_CARD_RAISE_Y = 110;
+
 cc.Class({
     extends: cc.Component,
 
@@ -126,11 +131,14 @@ cc.Class({
 		} catch(e) {}
 		var unionID = null;
 		try { unionID = this.roomCreatorInfo && this.roomCreatorInfo.unionID; } catch(e) {}
+		// 标记已回大厅: 总结算弹窗若还在异步加载中, 加载完成后据此自行销毁 (见 showPDKAllResultFuc 回调)
+		this._hallEntered = true;
+		this._allResultShowing = false;
 		// 先移除 loading 圈, 防止 destroy 自身失败后界面继续卡死
 		Global.DialogManager.removeLoadingCircle();
 		// 【修复】返回大厅前必须先关闭总结算弹窗(PDKAllResult), 否则弹窗残留在大厅上方,
 		// 大厅里会出现多余的"返回大厅/微信分享"按钮
-		this._closeAllResultDialog();
+		this._closeAllPopupDialogs();
 		try { Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKMainDialog'); } catch(e) {}
 		if (isUnionCreate) {
 			Global.DialogManager.createDialog("UI/Union/UnionMain/UnionMainDialog", {unionID: unionID});
@@ -138,11 +146,9 @@ cc.Class({
 		else {
 			Global.DialogManager.createDialog('UI/Hall/HallDialog', null, function () {
 				try {
-					if (Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKResultDialog')) {
-						Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
-					}
 				} catch(e) {}
-				this._closeAllResultDialog();
+				// 大厅加载完成后再兜底清一次, 处理回大厅过程中才加载完的弹窗
+				this._closeAllPopupDialogs();
 				Global.DialogManager.removeLoadingCircle();
 			}.bind(this));
 		}
@@ -157,12 +163,34 @@ cc.Class({
 		} catch(e) {}
 	},
 
+	// 返回大厅时需要关闭的所有弹窗 (游戏内可能叠在上面的弹窗都列在这里, 新增弹窗请补充到此列表)
+	_closeAllPopupDialogs: function () {
+		let dialogs = [
+			'Game/DismissNode',                  // 解散房间投票弹窗 (截图中残留在大厅的就是它)
+			'Game/PaoDeKuai/PDKAllResult',       // 总结算
+			'Game/PaoDeKuai/PDKResultDialog',    // 单局结算
+			'UI/Setting/SettingDialog',          // 设置
+			'GameCommon/GameRule/GameRuleDialog',// 玩法规则
+			'Game/RuleNode',                     // 规则
+			'Chat/HeadDetail',                   // 玩家详情
+		];
+		for (let path of dialogs) {
+			try {
+				if (Global.DialogManager.isDialogExit(path)) {
+					Global.DialogManager.destroyDialog(path);
+				}
+			} catch(e) {}
+		}
+		// 确认框/提示框/loading 圈
+		try { Global.DialogManager.removeLoadingCircle(); } catch(e) {}
+	},
+
 	// 非用户主动触发的回大厅(服务器推送/断线重连等):
 	// 总结算弹窗正在显示时不自动跳转, 等玩家在弹窗里点"返回大厅"(会走 enterHall 先关弹窗再回大厅)
 	_autoEnterHall: function () {
 		let showing = false;
 		try { showing = Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKAllResult'); } catch(e) {}
-		if (showing) return;
+		if (showing || this._allResultShowing) return;
 		this.enterHall();
 	},
 
@@ -235,11 +263,14 @@ cc.Class({
 				if (msg.data.chairIDArr.indexOf(false) != -1) {
 					this.askForExitArr = null;
 				}
+				if (this._hallEntered) return; // 已回大厅, 不再弹解散窗口
 				if (!Global.DialogManager.isDialogExit('Game/DismissNode')) {
 					msg.data.myChairID = this.myChairID;
 					Global.DialogManager.createDialog('Game/DismissNode', msg.data, function (dialog) {
 						Global.DialogManager.removeLoadingCircle();
-					});
+						// 兜底: 弹窗加载期间已回大厅, 立即销毁
+						if (this._hallEntered) this._closeAllPopupDialogs();
+					}.bind(this));
 				}
 			}
 			else if(msg.type === roomProto.USER_CHAT_PUSH) {
@@ -293,12 +324,22 @@ cc.Class({
 					msg.data.myChairID = this.myChairID;
 					this.showPDKAllResultFuc = () => {
 						this.showPDKAllResultFuc = null;
+						// 【修复】解散房间时 USER_LEAVE_ROOM_PUSH 紧随其后到达, 此时弹窗 prefab 还在异步加载,
+						// isDialogExit 为 false, enterHall 关不掉它, 加载完成后就残留在大厅上方.
+						// 这里在"创建请求发出"时就置位, 让 onUserLeaveRoom/_autoEnterHall 等玩家在弹窗里点"返回大厅".
+						if (this._hallEntered) return; // 已回大厅, 不再弹出
+						this._allResultShowing = true;
 						Global.DialogManager.createDialog('Game/PaoDeKuai/PDKAllResult', msg.data, function (dialog) {
 							Global.DialogManager.removeLoadingCircle();
-						});
+							// 兜底: 弹窗加载期间若仍然回到了大厅, 立即销毁, 防止残留在大厅上方
+							if (this._hallEntered) this._closeAllResultDialog();
+						}.bind(this));
 					};
-					if (msg.data.reason != enumeration.gameRoomDismissReason.BUREAU_FINISHED) { // 手动解散，直接显示总决算觉面 
-						this.showPDKAllResultFuc();
+					if (msg.data.reason != enumeration.gameRoomDismissReason.BUREAU_FINISHED) {
+						// 手动解散: 不再显示总结算界面, 直接自动回到大厅.
+						// (原逻辑: 直接显示总结算, 等玩家点"返回大厅")
+						this.showPDKAllResultFuc = null;
+						this.enterHall();
 					}
 				}
 				else {
@@ -580,6 +621,7 @@ cc.Class({
             this.turnCardDataArr = gameData.turnCardDataArr;
             // 如果是自己出牌，则显示出牌按钮
             if(gameData.curChairID === this.myChairID){
+                this._raiseSelfOutCard(); // 重连恢复轮到自己时, 同样上移避免遮挡按钮
                 // ========== 重连恢复: 按钮显示同样由手牌可出性决定 ==========
                 let isNewTurnRecover = (gameData.curChairID === gameData.turnWinerChairID);
                 let hasPlayable = true;
@@ -793,7 +835,7 @@ cc.Class({
                 this.clockPosNodeArr[i].destroyAllChildren();
             }
         }
-        this.operationBtnWidgetCtrl.clearWidget();
+        this._lowerSelfOutCard(); this.operationBtnWidgetCtrl.clearWidget();
         // 隐藏牌数,隐藏警报
         for (let i = 1; i < 3; ++i){
             this.cardCountLabelArr[i].node.parent.active = false;
@@ -869,7 +911,8 @@ cc.Class({
         // 删除用户信息
         if(roomUserInfo.chairID === this.myChairID){
             /* this.node.destroy()(); */
-			this.enterHall();
+			// 总结算弹窗正在显示/加载时(解散房间), 不自动回大厅, 等玩家在弹窗里点"返回大厅"
+			this._autoEnterHall();
         }else{
             let index = this.getUserChairIndex(roomUserInfo.chairID);
             this.nicknameLabelArr[index].node.parent.active = false;
@@ -962,7 +1005,7 @@ cc.Class({
 		let length = selfCardDataArr.length;
 		let cardCount = ((this.gameRule.gameFrameType == gameProto.gameType.CARDS15)? 15:16);
 		if (length != cardCount) {
-			console.clash("paodekuai cardcount error");
+			console.error("paodekuai cardcount error");
 		}
         this.handCardWidgetCtrl.onSendCard(selfCardDataArr, true,function (index) {
             for (let i = 0; i < 3; ++i){
@@ -994,6 +1037,27 @@ cc.Class({
 		cc.find('backhall', this.node).active = false;
     },
 
+    // ========== 出牌遮挡按钮优化: 轮到自己时, 把自己上一手牌上移到按钮上方, 出牌/不出/重置时复位 ==========
+    _getSelfOutCardNode: function () {
+        let node = this.showOutCardNodeArr[this.getUserChairIndex(this.myChairID)];
+        return (node && cc.isValid(node)) ? node : null;
+    },
+
+    // 上移 (幂等: 记录原始位置, 重复调用不会累加偏移)
+    _raiseSelfOutCard: function () {
+        let node = this._getSelfOutCardNode();
+        if (!node) return;
+        if (!this._selfOutOrigPos) this._selfOutOrigPos = cc.v2(node.x, node.y);
+        node.setPosition(this._selfOutOrigPos.x, this._selfOutOrigPos.y + SELF_OUT_CARD_RAISE_Y);
+    },
+
+    // 复位 (没上移过则什么都不做)
+    _lowerSelfOutCard: function () {
+        let node = this._getSelfOutCardNode();
+        if (!node || !this._selfOutOrigPos) return;
+        node.setPosition(this._selfOutOrigPos.x, this._selfOutOrigPos.y);
+    },
+
     onUserStartOutCard: function (chairID, isNewTurn, enablePass) {
         // ========== 轮到玩家操作: 对应座位 HeadX/light 头像高亮 (唯一入口 setTurnLight) ==========
         this.setTurnLight(chairID);
@@ -1012,9 +1076,15 @@ cc.Class({
             }
             this.operationBtnWidgetCtrl.startOutCard(isNewTurn, enablePass, this.gameRule.bichu, hasPlayable);
         }
-        // 轮到我+新轮 时, 清一下我自己座位上一轮的遗留出牌显示 (原代码 || enablePass 会在每次出牌广播时任意清下家座位, 造成桌面忽闪/清空)
-        if (chairID === this.myChairID && isNewTurn) {
-            this.showOutCardNodeArr[index].removeAllChildren();
+        // ========== 优化: 出牌遮挡操作按钮 ==========
+        // 自己的出牌展示节点位于桌面中央, 与 不出/提示/出牌 按钮重叠.
+        // 新一轮: 清掉自己上一手牌 (原逻辑); 跟牌轮: 保留上一手牌, 但整体上移到按钮上方, 不再遮挡.
+        // 出牌/不出/重置时 (clearWidget 处) 会复位. 校验规则用 turnCardDataArr, 与显示节点无关.
+        if (chairID === this.myChairID) {
+            if (isNewTurn) {
+                this.showOutCardNodeArr[index].removeAllChildren();
+            }
+            this._raiseSelfOutCard();
         }
         // 清理自己家的出牌
         let tipsNode = this.showTipNodeArr[index];
@@ -1136,6 +1206,7 @@ cc.Class({
     },
 
 	onUserOutCard: function (chairID, cardDataArr, curChairID, leftCardCount, enablePass, handCardArr) {
+		this.stopSendCardAnimation(); // 兜底: 已开始出牌, 发牌动画必须结束
 		let index = this.getUserChairIndex(chairID);
 		let isPreOperate = true; // 是否提前出牌，预操作 
 		if (chairID !== this.myChairID){
@@ -1184,9 +1255,11 @@ cc.Class({
 			if (!!clockNode){
 				clockNode.destroyAllChildren();
 			}
-			this.operationBtnWidgetCtrl.clearWidget(); // 隐藏按钮
+			this._lowerSelfOutCard(); this.operationBtnWidgetCtrl.clearWidget(); // 隐藏按钮
 			// this.handCardWidgetCtrl.removeCard(cardDataArr); // 删除牌
 			// this.handCardWidgetCtrl.resetSearchOutCardState();
+			// 修复: 手牌被直接重建, 发牌回调已被 resetWidget 取消, 必须同步结束发牌动画
+			this.stopSendCardAnimation();
 			this.handCardWidgetCtrl.resetWidget();
 			this.handCardWidgetCtrl.onSendCard(handCardArr, false);
 			this.handCardWidgetCtrl.startGame();
@@ -1215,7 +1288,7 @@ cc.Class({
 		if (!!clockNode){
 			clockNode.destroyAllChildren();
 		}
-		this.operationBtnWidgetCtrl.clearWidget(); // 隐藏按钮
+		this._lowerSelfOutCard(); this.operationBtnWidgetCtrl.clearWidget(); // 隐藏按钮
 		this.handCardWidgetCtrl.removeCard(cardDataArr); // 删除牌
 		this.handCardWidgetCtrl.resetSearchOutCardState();
 		this.playOutCardSound(!this.turnCardDataArr || this.turnCardDataArr.length === 0, cardDataArr, this.myChairID); // 播放出牌音效
@@ -1335,6 +1408,7 @@ cc.Class({
 	},
 
 	onUserPass: function (chairID, curChairID, isNewTurn, enablePass, handCardArr){
+		this.stopSendCardAnimation(); // 兜底
 		let isPreOperate = true;
 		// 显示pass状态
 		let index = this.getUserChairIndex(chairID);
@@ -1357,7 +1431,9 @@ cc.Class({
 				if (!!clockNode) { // 停止计时器
 					clockNode.destroyAllChildren();
 				} 
-				this.operationBtnWidgetCtrl.clearWidget(); // 隐藏按钮
+				this._lowerSelfOutCard(); this.operationBtnWidgetCtrl.clearWidget(); // 隐藏按钮
+				// 修复: 同上, 手牌重建时结束发牌动画
+				this.stopSendCardAnimation();
 				this.handCardWidgetCtrl.resetWidget();
 				this.handCardWidgetCtrl.resetCardPos(); // 重置手牌位置
 				this.handCardWidgetCtrl.resetSearchOutCardState();
@@ -1391,7 +1467,7 @@ cc.Class({
 		if (!!clockNode) { // 停止计时器
 			clockNode.destroyAllChildren();
 		} 
-		this.operationBtnWidgetCtrl.clearWidget(); // 隐藏按钮
+		this._lowerSelfOutCard(); this.operationBtnWidgetCtrl.clearWidget(); // 隐藏按钮
 		this.handCardWidgetCtrl.resetCardPos(); // 重置手牌位置
 		this.handCardWidgetCtrl.resetSearchOutCardState();
 
@@ -1626,13 +1702,19 @@ cc.Class({
 	// 发牌动画
 	showSendCardAnimation: function () {
 		this.cardNode.active = true;
-		this.schedule(this.createCard, 0.1);
+		this.unschedule(this.createCard);
+		this.unschedule(this.stopSendCardAnimation);
+		// 最多创建 17 批(16 张牌 * 0.1s), 不再完全依赖手牌回调来停止
+		this.schedule(this.createCard, 0.1, 16);
+		// 兜底: 2 秒后无论如何结束发牌动画
+		this.scheduleOnce(this.stopSendCardAnimation, 2.0);
 	},
 
 	// 停止发牌动画
 	stopSendCardAnimation: function () {
 		this.cardNode.active = false;
 		this.unschedule(this.createCard);
+		this.unschedule(this.stopSendCardAnimation);
 	},
 
 	// 创建牌
@@ -2124,7 +2206,7 @@ cc.Class({
 		Global.DialogManager.addTipDialog('刷新界面可以修复游戏显示问题');
 		event.target.lastClick = Date.now();
 		Global.AudioManager.playCommonSoundClickButton();
-		console.clash("paodekuai-onRefrush", this.getRoomData());
+		console.log("paodekuai-onRefrush", this.getRoomData());
 		this.messageCallbackHandler('ReConnectSuccess');
 	},
 

@@ -98,19 +98,19 @@ cc.Class({
 			cc.find('icon', node).active = (resultData.winChairID == i);
 		}
 
-		if (resultData.idArr[2] == null) { /* 两个玩家 */
-			// ========== 防御: 2 人局 chair2 不存在, allCardArr[2] 为 undefined 时 for...of 抛 TypeError 中断 onLoad ==========
-			let restCards = (resultData.allCardArr && Array.isArray(resultData.allCardArr[2])) ? resultData.allCardArr[2] : [];
-			let restLayout = cc.find('Rest/RestCards', this.node);
-			let item = cc.find('card', restLayout);
-			for (let card of restCards) {
-				let node = cc.instantiate(item);
-				Global.CCHelper.updateSpriteFrame('Game/Cards/'+card, node.getComponent(cc.Sprite));
-				node.parent = restLayout;
-				node.active = true;
-			}
-			cc.find('Rest', this.node).active = true;
-		}
+		// if (resultData.idArr[2] == null) { /* 两个玩家 */
+		// 	// ========== 防御: 2 人局 chair2 不存在, allCardArr[2] 为 undefined 时 for...of 抛 TypeError 中断 onLoad ==========
+		// 	let restCards = (resultData.allCardArr && Array.isArray(resultData.allCardArr[2])) ? resultData.allCardArr[2] : [];
+		// 	let restLayout = cc.find('Rest/RestCards', this.node);
+		// 	let item = cc.find('card', restLayout);
+		// 	for (let card of restCards) {
+		// 		let node = cc.instantiate(item);
+		// 		Global.CCHelper.updateSpriteFrame('Game/Cards/'+card, node.getComponent(cc.Sprite));
+		// 		node.parent = restLayout;
+		// 		node.active = true;
+		// 	}
+		// 	cc.find('Rest', this.node).active = true;
+		// }
 
 		let cancelBtn = cc.find('btnNode/btn_cancel_n', this.node);
 		if (this.dialogParameters.isBureauFull) {

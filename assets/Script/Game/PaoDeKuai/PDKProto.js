@@ -26,6 +26,26 @@ proto.GAME_PRETURN_CARDS_PUSH                   = 413;
 
 proto.GAME_END_PUSH                             = 409; /* 房间所有局数结束,最终大结算 */
 
+proto.GAME_OP_REJECT_PUSH                       = 414; /* 操作被拒回执 (只推给操作发起人): {op:'outCard'|'pass'|'trust', code, reason} */
+
+// 414 错误码 (只增不改). 前端直接展示 reason 即可, 这里仅供按 code 做特殊处理时查阅.
+proto.opRejectCode = {
+    NOT_YOUR_TURN:      1,   // 不是你的回合
+    GAME_NOT_RUNNING:   2,   // 游戏未在进行中
+    SEAT_NOT_IN_GAME:   3,   // 该座位不在牌局中
+    NOT_SEAT_PLAYER:    4,   // 不是本局该座位的玩家
+    ALREADY_FINISHED:   5,   // 你已经出完牌了
+    NO_CARD_SELECTED:   6,   // 没有选择要出的牌
+    CARD_NOT_IN_HAND:   7,   // 出的牌不在手牌中
+    INVALID_CARD_TYPE:  8,   // 牌型不合法
+    NEXT_BAODAN:        9,   // 下家报单, 必须出最大单牌
+    FIRST_HEITAO3:      10,  // 首手必须包含黑桃3
+    BAIWEI:             11,  // 摆尾规则: 必须一次出完三带二(5张)
+    CANNOT_BEAT:        12,  // 压不过上一手牌
+    MUST_PLAY:          13,  // 新一轮必须出牌, 不能过牌
+    TRUST_DISABLED:     14,  // 本房间未开启托管
+};
+
 //-----------------------------游戏状态----------------------------------------
 proto.gameStatus = {
     NONE: 0,

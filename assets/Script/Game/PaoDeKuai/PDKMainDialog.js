@@ -11,6 +11,10 @@ var GameMessageRouter = 'game.gameHandler.gameMessageNotify';
 // 注意: cc.Class 里不能直接写非函数成员(会报 Unknown type), 所以放在模块级常量.
 const SELF_OUT_CARD_RAISE_Y = 110;
 
+// 414 操作被拒回执 (GameOpRejectPush, 后端 2026-11-06 新增, 只推给操作发起人).
+// 建议在 PDKProto.js 里补 GAME_OP_REJECT_PUSH = 414, 这里先带兜底值.
+const GAME_OP_REJECT_PUSH = gameProto.GAME_OP_REJECT_PUSH || 414;
+
 cc.Class({
     extends: cc.Component,
 
@@ -215,7 +219,9 @@ cc.Class({
 			else if(msg.type === roomProto.USER_READY_PUSH) {
                 if(!this.gameInited) return;
                 // 用户准备
-                this.onUserReady(msg.data.chairID);
+                // 【后端改动#1】401 新增 auto 字段: auto===true 表示服务端代准备(跨局托管局末自动准备).
+                // 不管是不是自己点的, 收到 401 都同步本地准备状态 (onUserReady 内部会隐藏准备按钮).
+                this.onUserReady(msg.data.chairID, msg.data.auto === true);
             }
 			else if(msg.type === roomProto.GET_ROOM_SCENE_INFO_PUSH){
                 this.roomIDLabel.string = "房号：" + msg.data.roomID;
@@ -289,6 +295,9 @@ cc.Class({
 		} else if(router === 'GameMessagePush') {
 			if (!this.gameInited) return;
 			if(msg.type === gameProto.GAME_START_PUSH) {
+				// 【后端改动#2】405 必须无条件切牌局界面: 局末系统代准备时前端没点过准备, 不能依赖本地"已点准备"状态.
+				this._bureauPlaying = true;
+				this._closeResultDialog();   // 先关结算面板
 				this.gameStarted = true;
 				this.curBureau = msg.data.curBureau;
 				this.bureauLabel.string = '局数：'+msg.data.curBureau+'/'+this.gameRule.bureau;
@@ -350,6 +359,10 @@ cc.Class({
 				if (msg.data.chairID == this.myChairID) {
 					cc.find('Tuoguan', this.node).active = msg.data.trust;
 				}
+			}
+			else if (msg.type == GAME_OP_REJECT_PUSH) {
+				// 【后端改动#4】操作被拒回执: 弹 toast + 回滚本地预操作
+				this.onOpRejected(msg.data);
 			}
 			else if(msg.type == gameProto.GAME_PRETURN_CARDS_PUSH) {
 				let logic = cc.find('PreTurnCards', this.node).getComponent('PDKPreTurnCards');
@@ -545,6 +558,8 @@ cc.Class({
 		}
         this.gameInited = true;
 		this.gameStarted = gameData.gameStarted;
+		// 【后端改动#3】以服务端 gameStatus 为准: 只有 OUT_CARD(出牌中) 才算本局在进行
+		this._bureauPlaying = (gameData.gameStatus === gameProto.gameStatus.OUT_CARD);
 		this.gameRule = gameRule;
 		this.curBureau = gameData.curBureau;
 		this.isFirstTurnArray = gameData.isFirstTurnArray;
@@ -637,6 +652,17 @@ cc.Class({
             // 设置定时器
             this.showClock(gameData.curChairID, this.autoOutCard.bind(this));
         }
+		else {
+			// 结算中(gameStatus=2)等非出牌状态: 停在准备界面, 准备按钮可点 (跨局托管局末 5 秒内允许手动准备)
+			for (let user of roomUserInfoArr) {
+				if ((user.userStatus&roomProto.userStatusEnum.READY) > 0) {
+					this.onUserReady(user.chairID);
+				}
+				else if (user.chairID == this.myChairID && this.curBureau < this.gameRule.bureau) {
+					cc.find('ready', this.node).active = true;
+				}
+			}
+		}
 		cc.find('Tuoguan', this.node).active = gameData.userTrustArray[this.myChairID];
 		// ========== 功能对齐: 房间互动按钮按创建房间勾选的配置项显隐 ==========
 		// 创建面板高级选项: yuyin(语音) / canTrust(托管). 映射:
@@ -978,7 +1004,17 @@ cc.Class({
 		}
 	},
 
-	onUserReady: function (chairID) {
+	// auto: 401 带 auto===true 时为服务端代准备
+	onUserReady: function (chairID, auto) {
+		// 乱序保护: 若本局已开(405 先于 401 到达), 迟到的 401 只需隐藏准备按钮,
+		// 不能再显示准备标记/resetGame, 否则会把刚发的新牌清掉.
+		if (this._bureauPlaying) {
+			if (chairID == this.myChairID) { cc.find('ready', this.node).active = false; }
+			return;
+		}
+		if (auto === true && chairID == this.myChairID) {
+			Global.DialogManager.addTipDialog('系统已为你准备');
+		}
 		// 显示准备状态
 		let index = this.getUserChairIndex(chairID);
 		cc.find('Head' +(index+1)+'/ready', this.node).active = true;
@@ -994,6 +1030,9 @@ cc.Class({
 	},
 
     onGameStart: function (curChairID, selfCardDataArr) {
+		// 【后端改动#2】开局无条件: 关结算面板 + 隐藏准备按钮 (代准备时本地没点过准备, 按钮可能还在)
+		this._closeResultDialog();
+		cc.find('ready', this.node).active = false;
 		this._tableDirty = false;
 		this.setBanker(curChairID);
         if (this.handCardWidgetCtrl.getAllCard().length !== 0){
@@ -1173,8 +1212,14 @@ cc.Class({
 			}
 
 			/* 摆尾 */
+			// 【后端改动#5】摆尾语义变更: 去掉原来"开了摆尾 → 最后一手也必须三带二"的本地拦截
+			// (手里只剩一对/3张/3带1 时永远出不完, 卡 2 分钟). 现在:
+			//  - 非最后一手的 "三张/三带一" 仍不合法 (三张必须带两张), 保留;
+			//  - 最后一手(手牌正好是这几张)一律放行, 摆不出尾的玩家可任意合法牌型收尾;
+			//  - "摆得出尾时必须一次带走 5 张" 的判定交给服务端, 违规由 414 (code 11) 回执提示,
+			//    前端不再本地吞请求, 否则玩家只会看到"点了没反应".
 			if (cardType == gameProto.cardType.THREE_LINE || cardType == gameProto.cardType.THREE_LINE_TAKE_ONE) {
-				if (!lastTurn || this.gameRule.baiwei) {
+				if (!lastTurn) {
 					Global.DialogManager.addTipDialog('三张必须带两张牌');
 					return;
 				}
@@ -1280,6 +1325,34 @@ cc.Class({
 		if (curChairID >= 0){ // 设置下一个出牌玩家
 			this.onUserStartOutCard(curChairID, false, enablePass);
 		}
+	},
+
+	// 关闭单局结算面板 (405/401 到达时调用, 幂等)
+	_closeResultDialog: function () {
+		try {
+			if (Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKResultDialog')) {
+				Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
+			}
+		} catch (e) {}
+	},
+
+	// 主动拉一次场景 (318 → 回 418, 走 gameInit 用服务端状态整体重建界面)
+	_requestSceneSync: function () {
+		if (!this.gameInited) return;
+		roomAPI.roomMessageNotify(roomProto.getRoomSceneInfoNotify());
+	},
+
+	// 【后端改动#4】414 操作被拒回执. data = { op: 'outCard'|'pass'|'trust', code, reason }
+	// 被拒不推进服务端状态机: 轮次仍归该玩家, 可改牌重出.
+	// 本客户端出牌/不出是"预操作"(先扣手牌、隐藏按钮), 被拒后必须回滚:
+	// 这里直接拉 318 用服务端权威状态重建手牌/按钮/倒计时, 比逐项手工回滚稳.
+	onOpRejected: function (data) {
+		data = data || {};
+		Global.DialogManager.addTipDialog(data.reason || '操作失败');
+		if (data.op === 'outCard' || data.op === 'pass') {
+			this._requestSceneSync();
+		}
+		// op === 'trust' (code 14 本房间未开启托管): 只弹 toast, 托管图标以 412 为准, 无需回滚
 	},
 
 	sendOutMyCard: function (cardDataArr) {
@@ -1513,6 +1586,7 @@ cc.Class({
 	},
 
 	onGameResult: function (resultData) {
+		this._bureauPlaying = false;
 		// ========== 结算: 结束后所有座位头像高亮清除 ==========
 		this.setTurnLight(-1);
 		// 清除所有出牌
@@ -1534,7 +1608,8 @@ cc.Class({
 			let index = this.getUserChairIndex(i);
 			if (index === 0) continue;
 			let cardArr = resultData.allCardArr[i];
-			if (cardArr && Array.isArray(cardArr) && cardArr.length > 0 && this.roomUserInfoArr[i]){
+			// 【后端改动#2.1】服务端按开局座位快照结算, 中途离房/掉线的玩家也要亮牌, 不能再用在线玩家列表过滤
+			if (cardArr && Array.isArray(cardArr) && cardArr.length > 0){
 				for (let j = 0; j < cardArr.length; j+=10){
 					let node = cc.instantiate(this.showHandCardWidgetPrefab);
 					let ctrl = node.getComponent('PDKShowHandCardWidgetCtrl');
@@ -1579,7 +1654,8 @@ cc.Class({
 						Global.AudioManager.playSound("Game/PaoDeKuai/Sound/sound_lose");
 					}
 				}.bind(this));
-				cc.find('ready', this.node).active = true && (this.curBureau < this.gameRule.bureau);
+				// 若 405 已先到(系统代准备已开下一局), 不能再把准备按钮亮出来
+				cc.find('ready', this.node).active = !this._bureauPlaying && (this.curBureau < this.gameRule.bureau);
 				this.updateUserInfo(); // 刷新用户信息
 				this._watchResultDialogClose();
 			}.bind(this), 0);
@@ -1612,6 +1688,9 @@ cc.Class({
 			if (this._tableDirty && this.gameInited) {
 				this.resetGame(true);
 			}
+			// 【后端改动#3】关闭结算面板时拉一次 318 → 418, 用 gameStatus 决定停准备界面还是切牌局界面,
+			// 兜住 401/405 丢失或乱序 (弱网/重连场景).
+			this._requestSceneSync();
 		}
 	},
 

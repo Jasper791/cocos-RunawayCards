@@ -177,7 +177,7 @@ cc.Class({
                 if(!this.gameInited) return;
                 // 设置信息
                 this.onUserEntryRoom(msg.data.roomUserInfo);
-				this.verifyZuobi(msg.data.roomUserInfo);
+				// this.verifyZuobi(msg.data.roomUserInfo);
             }
 			else if(msg.type === roomProto.USER_LEAVE_ROOM_PUSH) {
                 if(!this.gameInited) return;

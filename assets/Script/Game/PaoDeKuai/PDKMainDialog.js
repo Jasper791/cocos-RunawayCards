@@ -1988,19 +1988,23 @@ cc.Class({
 
 	onCopyRoomID: function () {
 		Global.AudioManager.playCommonSoundClickButton();
+		Global.PlatformHelper.copyText(this.getRoomShareText());
+	},
+
+	// 复制房号 / 邀请好友 共用同一份文案, 保证两处内容一致
+	getRoomShareText: function () {
 		let str = '跑得快---房间号：' + this.roomIDLabel.string.slice(3) + ' ';
 		let rule = this.getRule();
 		for (let key in rule) {
 			str += key + rule[key] + ' ';
 		}
-		Global.PlatformHelper.copyText(str);
+		return str;
 	},
 
 	onInviteFriend: function () {
 		Global.AudioManager.playCommonSoundClickButton();
 		// 邀请好友: 在原生平台调用微信分享, 在 Web 平台回退到复制邀请文案
-		let roomID = this.roomID;
-		let description = '跑得快---房间号：' + roomID + '，快加入我一起游戏吧！';
+		let description = this.getRoomShareText();
 		let url = Global.ConfigModel.downloadUrl || (Global.Constant.gateServerAddress + '/download');
 		let title = '跑得快';
 		let imgPath = Global.ConfigModel.iconUrl || (Global.Constant.gateServerAddress + '/icon.png');

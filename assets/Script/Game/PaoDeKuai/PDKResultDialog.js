@@ -112,9 +112,23 @@ cc.Class({
 			cc.find('Rest', this.node).active = true;
 		}
 
+		let cancelBtn = cc.find('btnNode/btn_cancel_n', this.node);
 		if (this.dialogParameters.isBureauFull) {
-			cc.find('btnNode', this.node).active = false;
-			cc.find('ContinueBtn', this.node).active = true;
+			// ========== 需求: 局数已满时显示"返回大厅"按钮 ==========
+			// btnNode 保持显示, 只保留返回大厅按钮, 隐藏"准备"按钮和倒计时
+			cc.find('btnNode', this.node).active = true;
+			if (cancelBtn) { cancelBtn.active = true; }
+			let readyBtn = cc.find('btnNode/btn_continue_n', this.node);
+			if (readyBtn) { readyBtn.active = false; }
+			let clock = cc.find('btnNode/Clock', this.node);
+			if (clock) { clock.active = false; }
+			// 满局时不显示"继续"按钮
+			let continueBtn = cc.find('ContinueBtn', this.node);
+			if (continueBtn) { continueBtn.active = false; }
+		}
+		else {
+			// ========== 需求: 局数未用完时隐藏"返回大厅"按钮, 只能继续下一局 ==========
+			if (cancelBtn) { cancelBtn.active = false; }
 		}
     },
 

@@ -327,6 +327,22 @@ cc.Class({
 				this.onGameChat(msg.data.chairID, msg.data.type, msg.data.msg);
 			}
 			else if(msg.type == gameProto.GAME_DISMISS_PUSH) {
+				// 只有真正的解散原因才回大厅; reason 为 NONE/未知(如解散投票被拒绝)时, 仅关闭解散弹窗, 留在房间
+				let _R = enumeration.gameRoomDismissReason;
+				let _realDismiss = msg.data && (msg.data.reason === _R.BUREAU_FINISHED
+					|| msg.data.reason === _R.USER_DISMISS
+					|| msg.data.reason === _R.UNION_OWNER_DISMISS);
+				console.log('[PDK GAME_DISMISS_PUSH] reason=', msg.data && msg.data.reason, 'real=', _realDismiss);
+				if (!_realDismiss) {
+					this.askForExitArr = null;
+					try {
+						if (Global.DialogManager.isDialogExit('Game/DismissNode')) {
+							Global.DialogManager.destroyDialog('Game/DismissNode');
+						}
+					} catch (e) {}
+					Global.DialogManager.removeLoadingCircle();
+					return;
+				}
 				if (msg.data.userArray) {
 					msg.data.isUnionCreate = true;
 					if (this.roomCreatorInfo && this.roomCreatorInfo.creatorType == Global.Enum.roomCreatorType.USER_CREATE) {

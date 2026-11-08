@@ -1239,11 +1239,17 @@ cc.Class({
 			//  - 最后一手(手牌正好是这几张)一律放行, 摆不出尾的玩家可任意合法牌型收尾;
 			//  - "摆得出尾时必须一次带走 5 张" 的判定交给服务端, 违规由 414 (code 11) 回执提示,
 			//    前端不再本地吞请求, 否则玩家只会看到"点了没反应".
-			if (cardType == gameProto.cardType.THREE_LINE || cardType == gameProto.cardType.THREE_LINE_TAKE_ONE) {
-				if (!lastTurn) {
-					Global.DialogManager.addTipDialog('三张必须带两张牌');
-					return;
-				}
+			// 规则调整: 三带一 平时可以正常出; 仅"最后一手"受 3带2 摆尾规则限制, 不能用三带一收尾.
+			//  - 三带一 + 非最后一手 → 放行;
+			//  - 三带一 + 最后一手 + 开启摆尾(baiwei) → 拦截;
+			//  - 纯三张 (THREE_LINE) 仍保持原逻辑: 非最后一手必须带牌.
+			if (cardType == gameProto.cardType.THREE_LINE && !lastTurn) {
+				Global.DialogManager.addTipDialog('三张必须带两张牌');
+				return;
+			}
+			if (cardType == gameProto.cardType.THREE_LINE_TAKE_ONE && lastTurn && this.gameRule.baiwei) {
+				Global.DialogManager.addTipDialog('最后一手不能用三带一收尾');
+				return;
 			}
 			/* if (!lastTurn && this.gameRule.baiwei && (cardType == gameProto.cardType.THREE_LINE || cardType == gameProto.cardType.THREE_LINE_TAKE_ONE)) {
 				Global.DialogManager.addTipDialog('三张必须带两张牌');

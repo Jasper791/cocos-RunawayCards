@@ -13,6 +13,13 @@ cc.Class({
         frameBg: cc.Node,
         btnNode: cc.Node,
         rowTitleGold: cc.Label,
+        // ========== 需求: 最后一局单局结算按钮文案改为"关闭" ==========
+        // 如果预制体中"返回大厅"是美术图片(Sprite)而不是 Label, 在编辑器里把"关闭"文字按钮图拖到这里;
+        // 如果是 Label 则无需配置, 代码会直接改文字.
+        closeSpriteFrame: {
+            default: null,
+            type: cc.SpriteFrame,
+        },
     },
 
     onLoad () {
@@ -114,10 +121,14 @@ cc.Class({
 
 		let cancelBtn = cc.find('btnNode/btn_cancel_n', this.node);
 		if (this.dialogParameters.isBureauFull) {
-			// ========== 需求: 局数已满时显示"返回大厅"按钮 ==========
-			// btnNode 保持显示, 只保留返回大厅按钮, 隐藏"准备"按钮和倒计时
+			// ========== 需求: 局数已满时显示按钮 ==========
+			// btnNode 保持显示, 只保留该按钮, 隐藏"准备"按钮和倒计时
 			cc.find('btnNode', this.node).active = true;
-			if (cancelBtn) { cancelBtn.active = true; }
+			if (cancelBtn) {
+				cancelBtn.active = true;
+				// 按钮实际行为是关闭本弹窗并进入总结算(并非直接回大厅), 文案改为"关闭"
+				this.setCancelBtnToClose(cancelBtn);
+			}
 			let readyBtn = cc.find('btnNode/btn_continue_n', this.node);
 			if (readyBtn) { readyBtn.active = false; }
 			let clock = cc.find('btnNode/Clock', this.node);
@@ -131,6 +142,43 @@ cc.Class({
 			if (cancelBtn) { cancelBtn.active = false; }
 		}
     },
+
+	// ========== 需求: 最后一局单局结算按钮文案 "返回大厅" → "关闭" ==========
+	// 兼容两种预制体结构:
+	//   1) 按钮文字是 cc.Label (含 RichText): 直接改文字
+	//   2) 按钮文字是美术图 (Sprite): 使用编辑器配置的 closeSpriteFrame 替换
+	setCancelBtnToClose: function (cancelBtn) {
+		let label = cancelBtn.getComponentInChildren(cc.Label);
+		if (label) {
+			label.string = '关闭';
+			return;
+		}
+		let richText = cancelBtn.getComponentInChildren(cc.RichText);
+		if (richText) {
+			richText.string = '关闭';
+			return;
+		}
+		if (!this.closeSpriteFrame) {
+			cc.warn('[PDKResultDialog] btn_cancel_n 未找到 Label, 且未配置 closeSpriteFrame, 按钮文案未修改');
+			return;
+		}
+		// 优先替换按钮子节点上的文字图, 没有子 Sprite 则替换按钮本身
+		let sprites = cancelBtn.getComponentsInChildren(cc.Sprite);
+		let target = null;
+		for (let i = 0; i < sprites.length; ++i) {
+			// getComponentsInChildren 包含自身, 子节点优先
+			if (sprites[i].node !== cancelBtn) {
+				target = sprites[i];
+				break;
+			}
+		}
+		if (!target) {
+			target = cancelBtn.getComponent(cc.Sprite);
+		}
+		if (target) {
+			target.spriteFrame = this.closeSpriteFrame;
+		}
+	},
 
     onBtnClick: function (event, parameters) {
 		Global.AudioManager.playCommonSoundClickButton();

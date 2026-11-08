@@ -654,7 +654,8 @@ logic.searchOutCard = function(handCardDataArr, turnCardDataArr, gameRule) {
 									if (resultCardArr.length >= turnCardCount) break;
 									resultCardArr.push(analyseResultLeft.doubleCardData[k]);
 								}
-								if (resultCardArr.length === turnCardCount) return resultCardArr;
+								// 摆尾规则: 三带一 不能作为最后一手收尾 (提示牌不应给出会被拒绝的出法)
+								if (resultCardArr.length === turnCardCount && !(gameRule.baiwei && turnCardCount === cardCount)) return resultCardArr;
 							} else {
 								// 纯飞机/三张 (THREE_LINE): 三张连牌已凑齐, 直接返回
 								if (resultCardArr.length === turnLineCount*3) return resultCardArr.slice(0, turnLineCount*3);

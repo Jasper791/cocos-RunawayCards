@@ -23,6 +23,7 @@ cc.Class({
 	},
 
 	init: function (userArray, creator) {
+		userArray = userArray || [];
 		let itemArray = [cc.find('Item1', this.node), cc.find('Item2', this.node), cc.find('Item3', this.node)];
 		for (let i = 0; i < userArray.length; ++i) {
 			let data = userArray[i];
@@ -78,7 +79,12 @@ cc.Class({
 			// 【修复】无论哪种房间, 都直接 enterHall (关闭所有弹窗 + 销毁 PDKMainDialog + 回大厅/联盟主界面).
 			// 原逻辑联盟分支只发 leave 通知, 依赖 USER_LEAVE_ROOM_PUSH → _autoEnterHall 回大厅,
 			// 但 _allResultShowing 标记一直为 true 导致 _autoEnterHall 被拦截, 玩家停留在房间界面.
-			this.dialogParameters.enterHall();
+			if (typeof this.dialogParameters.enterHall === 'function') {
+				this.dialogParameters.enterHall();
+			}
+			else {
+				cc.error('[PDKAllResult] enterHall 未传入');
+			}
 		}
 		else if(param == 'share') {
 			let imgPath = Global.CCHelper.capScreen(this.node);

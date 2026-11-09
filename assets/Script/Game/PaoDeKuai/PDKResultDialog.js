@@ -180,23 +180,37 @@ cc.Class({
 		}
 	},
 
+    // 满局时进入总结算; 回调未就绪由 PDKMainDialog._finalResultFallback 兜底(补弹或回大厅)
+    _showAllResult: function () {
+		let main = this.dialogParameters.pdkMainDialog;
+		if (!main) { return; }
+		if (typeof main.showPDKAllResultFuc === 'function') {
+			main.showPDKAllResultFuc();
+		}
+		else if (!main._allResultShowing) {
+			cc.warn('[PDKResultDialog] showPDKAllResultFuc 尚未就绪, 交给主界面兜底');
+		}
+	},
+
     onBtnClick: function (event, parameters) {
 		Global.AudioManager.playCommonSoundClickButton();
-		if(parameters === 'ready'){
-			if (!this.dialogParameters.isBureauFull) {
-				roomAPI.roomMessageNotify(roomProto.userReadyNotify());
-			}
-			else {
-				if (this.dialogParameters.pdkMainDialog.showPDKAllResultFuc) {
-					this.dialogParameters.pdkMainDialog.showPDKAllResultFuc();
+		try {
+			if (parameters === 'ready') {
+				if (!this.dialogParameters.isBureauFull) {
+					roomAPI.roomMessageNotify(roomProto.userReadyNotify());
+				}
+				else {
+					this._showAllResult();
 				}
 			}
-			Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
-		}
-		else if(parameters === 'exit'){
-			if (this.dialogParameters.isBureauFull && this.dialogParameters.pdkMainDialog.showPDKAllResultFuc) {
-				this.dialogParameters.pdkMainDialog.showPDKAllResultFuc();
+			else if (parameters === 'exit') {
+				if (this.dialogParameters.isBureauFull) {
+					this._showAllResult();
+				}
 			}
+		}
+		finally {
+			// 无论上面是否抛错, 都保证弹窗被关闭
 			Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
 		}
 	},
@@ -222,8 +236,9 @@ cc.Class({
         }
         {
             this.rowTitleNode.runAction(cc.sequence([cc.hide(), cc.delayTime(0.1), cc.show()]));
-            for (let i = 0; i < 3; ++i){
+            for (let i = 0; i < this.resultInfoItemArr.length; ++i){
                 let node = this.resultInfoItemArr[i];
+                if (!node) { continue; }
                 node.opacity = 0;
                 node.runAction(cc.sequence([cc.delayTime(0.15 + i * 0.05), cc.fadeIn(0.15)]));
             }
@@ -237,7 +252,7 @@ cc.Class({
     },
 
 	update: function (dt) {
-		if (this.dialogParameters.isDismissing()) { return; }
+		if (this.dialogParameters.isDismissing && this.dialogParameters.isDismissing()) { return; }
 		this.tick -= dt;
 		let second = Math.floor(this.tick);
 		if (second <= 0) {

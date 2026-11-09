@@ -1614,6 +1614,8 @@ cc.Class({
 
 	onGameResult: function (resultData) {
 		this._bureauPlaying = false;
+		// 【修复】桌面表现部分(亮牌/警报/春天动画)出任何异常都不能影响结算弹窗创建, 否则最后一局会没有结算且卡在房间
+		try {
 		// ========== 结算: 结束后所有座位头像高亮清除 ==========
 		this.setTurnLight(-1);
 		// 清除所有出牌
@@ -1653,6 +1655,10 @@ cc.Class({
 			//   - 播放 sound_chuntian 春天专属音效 (音乐广播);
 			//   - 把显示根节点挂到 animationNode (屏幕中央) 不被对话框 UI 面板遮挡, 让每个座位玩家都看到.
 			this.showChuntianAnimation();
+		}
+
+		} catch (e) {
+			console.error('[PDK onGameResult] 桌面表现出错, 不影响结算弹窗', e);
 		}
 
 		/* if (this.curBureau == this.gameRule.bureau) {
@@ -1718,6 +1724,25 @@ cc.Class({
 			// 【后端改动#3】关闭结算面板时拉一次 318 → 418, 用 gameStatus 决定停准备界面还是切牌局界面,
 			// 兜住 401/405 丢失或乱序 (弱网/重连场景).
 			this._requestSceneSync();
+			// 【修复】最后一局: 单局结算关闭后, 总结算若迟迟没弹出(409/DISMISS 丢失或乱序), 2 秒后兜底, 绝不卡在房间
+			if (this.curBureau == this.gameRule.bureau) {
+				this.unschedule(this._finalResultFallback);
+				this.scheduleOnce(this._finalResultFallback, 2);
+			}
+		}
+	},
+
+	// 最后一局兜底: 总结算数据晚到 -> 补弹; 数据不会来 -> 回大厅
+	_finalResultFallback: function () {
+		if (this._hallEntered || this._allResultShowing) return;
+		try {
+			if (Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKAllResult')) return;
+		} catch (e) {}
+		if (this.showPDKAllResultFuc) {
+			this.showPDKAllResultFuc();
+		} else {
+			console.warn('[PDK] 最后一局未收到总结算数据, 兜底回大厅');
+			this.enterHall();
 		}
 	},
 

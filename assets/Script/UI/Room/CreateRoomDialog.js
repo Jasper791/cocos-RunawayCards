@@ -1,6 +1,12 @@
 let PDKProto    = require('../../Game/PaoDeKuai/PDKProto');
 let enumeration = require('../../Constant/enumeration');
 
+// ========== 出牌时限 (30s/60s/120s) 所在 ToggleContainer 路径 (相对 ruleNode) ==========
+// 该行 UI 已从"高级"移到"出牌时限"一行, 旧的"高级"里 不托管/30/60/120 不再使用.
+// 若编辑器里新 ToggleContainer 的节点路径不同, 只需改这里. 容器下子节点: toggle1=30s, toggle2=60s, toggle3=120s
+const PDK_TIME_LIMIT_PATH = 'gaoji/ToggleContainer';
+const PDK_TIME_LIMIT_LIST = [30, 60, 120];
+
 cc.Class({
     extends: cc.Component,
 
@@ -253,7 +259,7 @@ cc.Class({
 			// 4) 显示 PDK 规则面板 + PDK 房费节点 + 高级小局托管节点(按 canTrust 默认值显隐)
 			if (this.ruleNode)      this.ruleNode.active = true;
 			if (this.pdkFangFeiNode)this.pdkFangFeiNode.active = true;
-			if (this.xiaojuNode)    this.xiaojuNode.active = !!this.pdkGameRule.canTrust;
+			if (this.xiaojuNode)    this.xiaojuNode.active = true; // 出牌时限始终生效, 小局托管选项始终显示
 			// 5) 激活创建/添加规则按钮 (不再灰置)
 			this._updateCreateButtonState(true);
 			// 6) 钻石数量: 留空, 让外层 updateDiamondCount 统一计算并填充 (避免"请先选择游戏"残留)
@@ -444,14 +450,11 @@ cc.Class({
 		else if(param == 'zhineng') {
 			this.pdkGameRule.zhinengshunzi = event.isChecked;
 		}
-		else if(param == 'butuoguan') {
-			this.pdkGameRule.canTrust = false;
-			this.xiaojuNode.active = false;
-		}
+		// 出牌时限: 30s / 60s / 120s (不再有"不托管"选项, 始终启用)
 		else if(['tuoguan30', 'tuoguan60', 'tuoguan120'].indexOf(param) != -1) {
 			this.pdkGameRule.canTrust = true;
 			this.pdkGameRule.trustTm = parseInt(param.slice(7));
-			this.xiaojuNode.active = true;
+			if (this.xiaojuNode) this.xiaojuNode.active = true;
 		}
 		else if(param == 'xiaoju') {
 			this.pdkGameRule.xiaojuTrust = event.isChecked;
@@ -1121,21 +1124,16 @@ cc.Class({
 			toggle = cc.find('wanfa/ToggleContainer2/toggle2', this.ruleNode);
 		}
 		toggle.getComponent(cc.Toggle).isChecked = true;
-		/* 高级 托管 */
-		toggle = cc.find('gaoji/ToggleContainer/toggle0', this.ruleNode);
-		if (this.pdkGameRule.canTrust != false) {
-			if (this.pdkGameRule.trustTm == 30) {
-				toggle = cc.find('gaoji/ToggleContainer/toggle1', this.ruleNode);
-			}
-			else if (this.pdkGameRule.trustTm == 60) {
-				toggle = cc.find('gaoji/ToggleContainer/toggle2', this.ruleNode);
-			}
-			else if (this.pdkGameRule.trustTm == 120) {
-				toggle = cc.find('gaoji/ToggleContainer/toggle3', this.ruleNode);
-			}
-			cc.find('gaoji/xiaoju', this.ruleNode).active = true;
+		/* 出牌时限 (原"高级"托管, 现为出牌时限一行; 不再有"不托管") */
+		// 兼容旧规则: canTrust=false 或 trustTm 不在 30/60/120 内 → 统一归位 30s, 同步回 pdkGameRule 保证 UI 与提交值一致
+		if (PDK_TIME_LIMIT_LIST.indexOf(this.pdkGameRule.trustTm) === -1) {
+			this.pdkGameRule.trustTm = 30;
 		}
-		toggle.getComponent(cc.Toggle).isChecked = true;
+		this.pdkGameRule.canTrust = true;
+		toggle = cc.find(PDK_TIME_LIMIT_PATH + '/toggle' + (PDK_TIME_LIMIT_LIST.indexOf(this.pdkGameRule.trustTm) + 1), this.ruleNode);
+		if (toggle) toggle.getComponent(cc.Toggle).isChecked = true;
+		else cc.warn('[CreateRoomDialog] 出牌时限 toggle 未找到, 请检查 PDK_TIME_LIMIT_PATH:', PDK_TIME_LIMIT_PATH);
+		if (this.xiaojuNode) this.xiaojuNode.active = true;
 		cc.find('gaoji/xiaoju', this.ruleNode).getComponent(cc.Toggle).isChecked = this.pdkGameRule.xiaojuTrust;
 		cc.find('gaoji/4dai2', this.ruleNode).getComponent(cc.Toggle).isChecked = this.pdkGameRule.fourTakeTwo;
 		cc.find('gaoji/4dai3', this.ruleNode).getComponent(cc.Toggle).isChecked = this.pdkGameRule.fourTakeThree;

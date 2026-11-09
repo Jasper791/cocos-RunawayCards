@@ -605,6 +605,14 @@ cc.Class({
             this.onUserEntryRoom(roomUserInfoArr[i]);
         }
 		this.verifyZuobi(roomUserInfoArr[this.myChairID]);
+		// ========== 修复: 对战中刷新/重连后仍显示 复制房号/邀请/返回大厅/准备 ==========
+		// 原因: 这四个节点在预制体中默认 active=true, 刷新后场景重建回到默认值;
+		//       而隐藏逻辑只在 onGameStart(405) 里, 重连不会再收到 405, 且下面 OUT_CARD 分支没有隐藏处理.
+		// 做法: 入口统一复位为隐藏, 再由下面各状态分支按需显示.
+		cc.find('copy', this.node).active = false;
+		cc.find('invite', this.node).active = false;
+		cc.find('backhall', this.node).active = false;
+		cc.find('ready', this.node).active = false;
         // 未开局状态
         if(gameData.gameStatus === gameProto.gameStatus.NONE){
 			if (gameData.curBureau == 0) {
@@ -1322,6 +1330,13 @@ cc.Class({
 		// 原代码在此处和外部都调用 onUserStartOutCard(curChairID, ...)
 		// 当 self 出牌且 !isPreOperate 且 curChairID !== myChairID 时会重复创建 clock
 		// (内部调用先在 clockPosNodeArr[index] 创建 clock, 外部调用又创建一个, 导致双时钟)
+		// 修复: 自己出牌的推送(含超时托管代出)一律先清倒计时+按钮, 不依赖手牌比对结果
+		{
+			let selfClockNode = this.operationBtnWidgetCtrl.getClockNode();
+			if (!!selfClockNode) { selfClockNode.destroyAllChildren(); }
+			this._lowerSelfOutCard();
+			this.operationBtnWidgetCtrl.clearWidget();
+		}
 		if (!isPreOperate) {
 			let clockNode = this.operationBtnWidgetCtrl.getClockNode(); // 停止计时器
 			if (!!clockNode){
@@ -1525,6 +1540,18 @@ cc.Class({
 				for (let i = 0; i < curCardArr.length && isPreOperate; ++i) {
 					isPreOperate = (curCardArr[i] == handCardArr[i]);
 				}
+			}
+			// ========== 修复: 超时托管后 倒计时图标 / 不出按钮 没有及时隐藏 ==========
+			// 根因: 手牌是否一致只能区分"出牌"的预操作; "不出"不改变手牌, 服务端因超时托管代我 pass 时
+			//       curCardArr 与 handCardArr 必然相同 → isPreOperate=true → 下面的清理分支被整个跳过,
+			//       结果倒计时和 不出 按钮一直挂在界面上.
+			// 修复: 收到"自己 pass"的推送, 无论是否预操作, 一律清倒计时+按钮 (幂等, 本地已清过也无副作用).
+			//       之后的 onUserStartOutCard(curChairID) 会在需要时重新创建.
+			{
+				let selfClockNode = this.operationBtnWidgetCtrl.getClockNode();
+				if (!!selfClockNode) { selfClockNode.destroyAllChildren(); }
+				this._lowerSelfOutCard();
+				this.operationBtnWidgetCtrl.clearWidget();
 			}
 			if (!isPreOperate) {
 				let clockNode = this.operationBtnWidgetCtrl.getClockNode();
@@ -1758,12 +1785,25 @@ cc.Class({
 		this.selfOutCardCallback(null);
 	},
 
-	showClock: function (chairID, timeOutCallback) {
+	// 读取房间配置中的超时托管秒数 (字段名兼容多种写法, 都没有则默认 60)
+	_getTrustTimeout: function () {
+		let rule = this.gameRule || {};
+		let keys = ['trustTimeout', 'trustTime', 'trustSec', 'timeout', 'timeOut', 'outTime', 'operateTime'];
+		for (let i = 0; i < keys.length; ++i) {
+			let v = Number(rule[keys[i]]);
+			if (v > 0) { return v; }
+		}
+		return 60;
+	},
+
+	showClock: function (chairID, timeOutCallback, remainTime) {
 		// ========== 用户本轮需求 G1: 所有操作倒计时统一为 45 秒 ==========
 		// 原代码: 首出牌轮30s / 非首出牌轮 gameProto.OUT_CARD_TIME=15s, 造成时间混乱.
 		// 新策略: 不论是否首回合 / 是否新轮 / 哪一位玩家 chairID, 统一给 45 秒操作倒计时.
 		// (45s 超时由 timeOutCallback 处理: 当前策略 → 直接 sendOutPass 自动不出, 不找牌自动出)
-		let time = 45;
+		// ========== 倒计时起始秒数: 读取创建房间时选的"超时托管"秒数, 取不到默认 60 ==========
+		// remainTime: 可选, 重连/恢复场景由服务端下发的剩余秒数, 有则优先使用
+		let time = (remainTime > 0) ? Math.ceil(remainTime) : this._getTrustTimeout();
 		let node = cc.instantiate(this.clockWidgetPrefab);
 		let ctrl = node.getComponent('PDKClockWidgetCtrl');
 		ctrl.isDismissing = this.isDismissing.bind(this);

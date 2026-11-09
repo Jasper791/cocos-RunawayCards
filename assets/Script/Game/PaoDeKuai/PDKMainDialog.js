@@ -1244,7 +1244,7 @@ cc.Class({
 			//  - 三带一 + 最后一手 + 开启摆尾(baiwei) → 拦截;
 			//  - 纯三张 (THREE_LINE) 仍保持原逻辑: 非最后一手必须带牌.
 			if (cardType == gameProto.cardType.THREE_LINE && !lastTurn) {
-				Global.DialogManager.addTipDialog('三张必须带两张牌');
+				Global.DialogManager.addTipDialog('三张必须带一张或两张牌');
 				return;
 			}
 			if (cardType == gameProto.cardType.THREE_LINE_TAKE_ONE && lastTurn && this.gameRule.baiwei) {

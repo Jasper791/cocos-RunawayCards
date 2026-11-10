@@ -133,8 +133,7 @@ cc.Class({
 			cc.find('btnNode', this.node).active = true;
 			if (cancelBtn) {
 				cancelBtn.active = true;
-				// 按钮实际行为是关闭本弹窗并进入总结算(并非直接回大厅), 文案改为"关闭"
-				this.setCancelBtnToClose(cancelBtn);
+
 			}
 			let readyBtn = cc.find('btnNode/btn_continue_n', this.node);
 			if (readyBtn) { readyBtn.active = false; }
@@ -149,43 +148,6 @@ cc.Class({
 			if (cancelBtn) { cancelBtn.active = false; }
 		}
     },
-
-	// ========== 需求: 最后一局单局结算按钮文案 "返回大厅" → "关闭" ==========
-	// 兼容两种预制体结构:
-	//   1) 按钮文字是 cc.Label (含 RichText): 直接改文字
-	//   2) 按钮文字是美术图 (Sprite): 使用编辑器配置的 closeSpriteFrame 替换
-	setCancelBtnToClose: function (cancelBtn) {
-		let label = cancelBtn.getComponentInChildren(cc.Label);
-		if (label) {
-			label.string = '关闭';
-			return;
-		}
-		let richText = cancelBtn.getComponentInChildren(cc.RichText);
-		if (richText) {
-			richText.string = '关闭';
-			return;
-		}
-		if (!this.closeSpriteFrame) {
-			cc.warn('[PDKResultDialog] btn_cancel_n 未找到 Label, 且未配置 closeSpriteFrame, 按钮文案未修改');
-			return;
-		}
-		// 优先替换按钮子节点上的文字图, 没有子 Sprite 则替换按钮本身
-		let sprites = cancelBtn.getComponentsInChildren(cc.Sprite);
-		let target = null;
-		for (let i = 0; i < sprites.length; ++i) {
-			// getComponentsInChildren 包含自身, 子节点优先
-			if (sprites[i].node !== cancelBtn) {
-				target = sprites[i];
-				break;
-			}
-		}
-		if (!target) {
-			target = cancelBtn.getComponent(cc.Sprite);
-		}
-		if (target) {
-			target.spriteFrame = this.closeSpriteFrame;
-		}
-	},
 
     // 满局时进入总结算; 回调未就绪由 PDKMainDialog._finalResultFallback 兜底(补弹或回大厅)
     _showAllResult: function () {

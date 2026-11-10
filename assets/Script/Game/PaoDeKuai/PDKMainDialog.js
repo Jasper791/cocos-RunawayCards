@@ -811,7 +811,7 @@ cc.Class({
         for (let i = 0; i < roomUserInfoArr.length; ++i){
             this.onUserEntryRoom(roomUserInfoArr[i]);
         }
-		this.verifyZuobi(roomUserInfoArr[this.myChairID]);
+		// this.verifyZuobi(roomUserInfoArr[this.myChairID]);
 		// ========== 修复: 对战中刷新/重连后仍显示 复制房号/邀请/返回大厅/准备 ==========
 		// 原因: 这四个节点在预制体中默认 active=true, 刷新后场景重建回到默认值;
 		//       而隐藏逻辑只在 onGameStart(405) 里, 重连不会再收到 405, 且下面 OUT_CARD 分支没有隐藏处理.
@@ -2027,12 +2027,7 @@ cc.Class({
 	// 读取房间配置中的超时托管秒数 (字段名兼容多种写法, 都没有则默认 60)
 	_getTrustTimeout: function () {
 		let rule = this.gameRule || {};
-		let keys = ['trustTimeout', 'trustTime', 'trustSec', 'timeout', 'timeOut', 'outTime', 'operateTime'];
-		for (let i = 0; i < keys.length; ++i) {
-			let v = Number(rule[keys[i]]);
-			if (v > 0) { return v; }
-		}
-		return 60;
+		return rule.trustTm || 60;
 	},
 
 	showClock: function (chairID, timeOutCallback, remainTime) {

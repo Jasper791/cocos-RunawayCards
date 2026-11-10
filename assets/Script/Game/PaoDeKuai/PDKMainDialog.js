@@ -204,6 +204,34 @@ cc.Class({
 		try { Global.DialogManager.removeLoadingCircle(); } catch(e) {}
 	},
 
+	// 【修复】服务端 409/411 不带整局汇总(userArray)时, 客户端按每局结算(407)自行累计, 用于拼总结算.
+	// 每个座位: 总得分 / 单局最高分 / 炸弹数 / 胜场 / 败场. 以 curBureau 去重, 重复收到同一局不会重复累计.
+	_accumRoundStats: function (r) {
+		if (!r || !r.nicknameArr) return;
+		if (this._statsBureauKey === this.curBureau) return;
+		this._statsBureauKey = this.curBureau;
+		let st = this._roundStats = this._roundStats || [];
+		for (let i = 0; i < r.nicknameArr.length; ++i) {
+			if (r.nicknameArr[i] == null) continue;
+			let s = st[i] = st[i] || { nickname: '', avatar: '', winScore: 0, singleMaxScore: 0, boomCount: 0, winCount: 0, loseCount: 0 };
+			s.nickname = r.nicknameArr[i];
+			s.avatar = (r.headArr && r.headArr[i]) || s.avatar;
+			let g = (r.winArr && r.winArr[i] != null) ? Number(r.winArr[i]) : 0;
+			s.winScore += g;
+			if (g > s.singleMaxScore) s.singleMaxScore = g;
+			s.boomCount += (r.bombCountArr && r.bombCountArr[i]) || 0;
+			if (r.winChairID === i) s.winCount++; else s.loseCount++;
+		}
+	},
+
+	_buildUserArrayFromStats: function () {
+		let st = this._roundStats;
+		if (!st) return null;
+		let arr = [];
+		for (let i = 0; i < st.length; ++i) { if (st[i]) arr.push(st[i]); }
+		return arr.length > 0 ? arr : null;
+	},
+
 	// 用 409 的数据构造总结算回调 (若 411 已构造过则不覆盖)
 	_buildAllResultFromGameEnd: function (endData) {
 		if (this.showPDKAllResultFuc || this._hallEntered || this._allResultShowing) return;
@@ -211,7 +239,15 @@ cc.Class({
 		let userArray = Array.isArray(endData.result) ? endData.result
 			: (endData.result && Array.isArray(endData.result.userArray) ? endData.result.userArray : null);
 		if (!userArray) {
-			console.warn('[PDK] 409 的 result 不是数组, 无法构造总结算, 请检查服务端数据结构');
+			// 409 的 result 是单局结算对象(无 userArray): 若 407 还没到, 先把它计入累计, 再用累计数据拼总结算
+			if (endData.result && endData.result.nicknameArr) { this._accumRoundStats(endData.result); }
+			userArray = this._buildUserArrayFromStats();
+			if (userArray) {
+				console.warn('[PDK] 409 无汇总数据, 使用客户端累计的每局统计构造总结算(建议服务端补发 userArray)');
+			}
+		}
+		if (!userArray) {
+			console.warn('[PDK] 409 的 result 不是数组, 且无本地累计数据, 无法构造总结算, 请检查服务端数据结构');
 			return;
 		}
 		let data = {
@@ -270,6 +306,26 @@ cc.Class({
 				}.bind(this));
 				return;
 			}
+			// 本地有累计统计: 直接拼总结算补弹
+			let _ua = this._buildUserArrayFromStats();
+			if (_ua) {
+				let _d = {
+					userArray: _ua,
+					reason: enumeration.gameRoomDismissReason.BUREAU_FINISHED,
+					roomDismissReason: enumeration.gameRoomDismissReason.BUREAU_FINISHED,
+					isUnionCreate: !(this.roomCreatorInfo && this.roomCreatorInfo.creatorType == Global.Enum.roomCreatorType.USER_CREATE),
+					isBureauFull: true,
+					fromGameEnd: true,
+					enterHall: this.enterHall.bind(this),
+					myChairID: this.myChairID,
+				};
+				this._allResultShowing = true;
+				Global.DialogManager.createDialog('Game/PaoDeKuai/PDKAllResult', _d, function () {
+					Global.DialogManager.removeLoadingCircle();
+					if (this._hallEntered) this._closeAllResultDialog();
+				}.bind(this));
+				return;
+			}
 			// 没有数据: 不自动回大厅(避免 回大厅→被拉回房间 死循环), 显示"返回大厅"按钮让玩家手动离开
 			console.warn('[PDK] 整局已结束但无总结算数据, 显示返回大厅按钮');
 			cc.find('backhall', this.node).active = true;
@@ -295,8 +351,12 @@ cc.Class({
 		// 【修复】最后一局已结束/总结算待弹时, 不自动回大厅.
 		// USER_LEAVE_ROOM_PUSH 常早于 409 到达, 此时 _allResultShowing 仍为 false, 直接回大厅会让总结算永远弹不出.
 		// 改为延后兜底: 3 秒内总结算回调就绪则补弹, 否则才回大厅.
-		let finalPending = !!this.showPDKAllResultFuc ||
-			(this.gameRule && this.curBureau == this.gameRule.bureau && !this._bureauPlaying);
+		// 【修复】不再依赖 _bureauPlaying: USER_LEAVE_ROOM_PUSH / 409 常早于 407(单局结算)到达,
+		// 此时 _bureauPlaying 仍为 true, 原条件不拦截 → enterHall → _hallEntered=true → 最后一局单局结算被吞.
+		let isLastBureau = !!(this.gameRule && this.curBureau == this.gameRule.bureau);
+		let resultNotShownYet = isLastBureau && this._resultShownBureau !== this.curBureau;
+		let finalPending = !!this.showPDKAllResultFuc || !!this._finalResultHold || resultNotShownYet ||
+			(isLastBureau && !this._bureauPlaying);
 		if (finalPending && !this._hallEntered) {
 			console.warn('[PDK] _autoEnterHall 被拦截(最后一局结算待处理) reason=' + reason);
 			this.unschedule(this._finalResultFallback);
@@ -418,6 +478,10 @@ cc.Class({
 			if(msg.type === gameProto.GAME_START_PUSH) {
 				// 【后端改动#2】405 必须无条件切牌局界面: 局末系统代准备时前端没点过准备, 不能依赖本地"已点准备"状态.
 				this._bureauPlaying = true;
+				this._resultShownBureau = null;   // 【修复】新局开始重置单局结算去重标记, 避免 curBureau 异常时误吞结算
+				if (msg.data && msg.data.curBureau == 1) { this._roundStats = null; this._statsBureauKey = null; }
+				this._finalResultHold = false;
+				this.unschedule(this._releaseFinalHold);
 				this._closeResultDialog();   // 先关结算面板
 				this.gameStarted = true;
 				this.curBureau = msg.data.curBureau;
@@ -489,7 +553,12 @@ cc.Class({
 					}
 				}
 				else {
-					this.enterHall('dismiss-noUserArray');
+					// 【修复】最后一局正常结束(BUREAU_FINISHED)时不能直接回大厅, 否则单局结算被吞
+					if (msg.data && msg.data.reason === _R.BUREAU_FINISHED) {
+						this._autoEnterHall('dismiss-noUserArray');
+					} else {
+						this.enterHall('dismiss-noUserArray');
+					}
 				}
 			}
 			else if(msg.type == gameProto.GAME_TRUST_PUSH) {
@@ -512,6 +581,14 @@ cc.Class({
 				// 原代码只靠 411 构造总结算 → 409 到达时没有回调就直接回大厅. 这里用 409 自带数据构造.
 				console.warn('[PDK] 409 GAME_END_PUSH data=' + JSON.stringify(msg.data));
 				this._buildAllResultFromGameEnd(msg.data);
+				// 【修复】409 早于 407 到达时 _finalResultHold 还没置位, 总结算会抢在单局结算前弹出.
+				// 最后一局且单局结算尚未展示: 先 hold, 等单局结算展示并关闭后再弹总结算; 3 秒内 407 仍未到则放行.
+				if (!this._hallEntered && this.gameRule && this.curBureau == this.gameRule.bureau
+					&& this._resultShownBureau !== this.curBureau) {
+					this._finalResultHold = true;
+					this.unschedule(this._releaseFinalHold);
+					this.scheduleOnce(this._releaseFinalHold, 3);
+				}
 				if (this._finalResultHold) {
 					// 单局结算框还在显示/加载: 等玩家关闭后再弹总结算 (见 _checkResultDialogClosed)
 				} else if (this.showPDKAllResultFuc) {
@@ -1771,6 +1848,7 @@ cc.Class({
 
 	onGameResult: function (resultData) {
 		this._bureauPlaying = false;
+		try { this._accumRoundStats(resultData); } catch (e) { console.error('[PDK] accumRoundStats err', e); }
 		// 最后一局: 单局结算框弹出/关闭之前, 409 先到也不要立刻弹总结算
 		this._finalResultHold = !!(this.gameRule && this.curBureau == this.gameRule.bureau);
 		// 【修复】桌面表现部分(亮牌/警报/春天动画)出任何异常都不能影响结算弹窗创建, 否则最后一局会没有结算且卡在房间
@@ -1903,11 +1981,27 @@ cc.Class({
 	},
 
 	// 最后一局兜底: 总结算数据晚到 -> 补弹; 数据不会来 -> 回大厅
+	// 409 先到后 hold 的超时放行: 3 秒内没等到单局结算(407)就直接走总结算/兜底
+	_releaseFinalHold: function () {
+		if (this._hallEntered || this._allResultShowing) return;
+		// 单局结算已展示: 交给 _checkResultDialogClosed 在其关闭后处理
+		if (this._resultShownBureau === this.curBureau) return;
+		this._finalResultHold = false;
+		if (this.showPDKAllResultFuc) {
+			this.showPDKAllResultFuc();
+		} else {
+			this._finalResultFallback();
+		}
+	},
+
 	_finalResultFallback: function () {
 		if (this._hallEntered || this._allResultShowing) return;
 		try {
 			if (Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKAllResult')) return;
+			// 【修复】单局结算正在显示/等待关闭时不能兜底回大厅, 关闭后 _checkResultDialogClosed 会重新安排兜底
+			if (Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKResultDialog')) return;
 		} catch (e) {}
+		if (this._finalResultHold) return;
 		if (this.showPDKAllResultFuc) {
 			this.showPDKAllResultFuc();
 		} else {

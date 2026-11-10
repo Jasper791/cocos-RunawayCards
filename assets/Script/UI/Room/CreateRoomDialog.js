@@ -4,7 +4,8 @@ let enumeration = require('../../Constant/enumeration');
 // ========== 出牌时限 (30s/60s/120s) 所在 ToggleContainer 路径 (相对 ruleNode) ==========
 // 该行 UI 已从"高级"移到"出牌时限"一行, 旧的"高级"里 不托管/30/60/120 不再使用.
 // 若编辑器里新 ToggleContainer 的节点路径不同, 只需改这里. 容器下子节点: toggle1=30s, toggle2=60s, toggle3=120s
-const PDK_TIME_LIMIT_PATH = 'gaoji/ToggleContainer';
+// TODO: 填"出牌时限"(30s/60s/120s)那一行 ToggleContainer 的真实路径. 注意 gaoji/ToggleContainer 是 不托管/小局托管/全局托管, 不能用在这里!
+const PDK_TIME_LIMIT_PATH = '';
 const PDK_TIME_LIMIT_LIST = [30, 60, 120];
 
 cc.Class({
@@ -76,9 +77,9 @@ cc.Class({
 			hongtao10:      false, /* 红桃10双倍 */
 			bichu:          true,  /* 必须出牌 */
 			zhinengshunzi:  false, /* 智能顺子 */
-			canTrust:       true,  /* 能否托管 */
-			trustTm:        30,    /* 托管时间 */
-			xiaojuTrust:    false, /* 小局托管 */
+			canTrust:       false, /* 能否托管: 不托管=false; 小局/全局托管=true */
+			trustTm:        30,    /* 出牌时限 */
+			xiaojuTrust:    false, /* 小局托管; canTrust=true 且 xiaojuTrust=false 即全局托管 */
 			canWatch:       false,
 			payType:        Global.Enum.roomPayType.WOZHIFU, /* P1 修复: PDK 分支明确默认支付方式 */
 			fourTakeTwo:    false, /* 四代二 */
@@ -450,14 +451,15 @@ cc.Class({
 		else if(param == 'zhineng') {
 			this.pdkGameRule.zhinengshunzi = event.isChecked;
 		}
-		// 出牌时限: 30s / 60s / 120s (不再有"不托管"选项, 始终启用)
+		// 出牌时限: 30s / 60s / 120s (只改时间, 不影响托管类型)
 		else if(['tuoguan30', 'tuoguan60', 'tuoguan120'].indexOf(param) != -1) {
-			this.pdkGameRule.canTrust = true;
 			this.pdkGameRule.trustTm = parseInt(param.slice(7));
-			if (this.xiaojuNode) this.xiaojuNode.active = true;
 		}
-		else if(param == 'xiaoju') {
-			this.pdkGameRule.xiaojuTrust = event.isChecked;
+		// 高级: 不托管 / 小局托管 / 全局托管 (三选一, 全局 = canTrust 且非小局, 不新增字段)
+		else if(param == 'butuoguan' || param == 'xiaoju' || param == 'quanju') {
+			if (event && event.isChecked === false) return; // 忽略取消选中的回调
+			this.pdkGameRule.canTrust    = (param != 'butuoguan');
+			this.pdkGameRule.xiaojuTrust = (param == 'xiaoju');
 		}
 		else if(param == '4dai2') {
 			this.pdkGameRule.fourTakeTwo = event.isChecked;
@@ -1129,12 +1131,15 @@ cc.Class({
 		if (PDK_TIME_LIMIT_LIST.indexOf(this.pdkGameRule.trustTm) === -1) {
 			this.pdkGameRule.trustTm = 30;
 		}
-		this.pdkGameRule.canTrust = true;
-		toggle = cc.find(PDK_TIME_LIMIT_PATH + '/toggle' + (PDK_TIME_LIMIT_LIST.indexOf(this.pdkGameRule.trustTm) + 1), this.ruleNode);
+		if (PDK_TIME_LIMIT_PATH) {
+			toggle = cc.find(PDK_TIME_LIMIT_PATH + '/toggle' + (PDK_TIME_LIMIT_LIST.indexOf(this.pdkGameRule.trustTm) + 1), this.ruleNode);
+			if (toggle) toggle.getComponent(cc.Toggle).isChecked = true;
+			else cc.warn('[CreateRoomDialog] 出牌时限 toggle 未找到, 请检查 PDK_TIME_LIMIT_PATH:', PDK_TIME_LIMIT_PATH);
+		}
+		// 托管类型: toggle0=不托管, toggle1=小局托管, toggle2=全局托管
+		let trustIdx = !this.pdkGameRule.canTrust ? 0 : (this.pdkGameRule.xiaojuTrust ? 1 : 2);
+		toggle = cc.find('gaoji/ToggleContainer/toggle' + trustIdx, this.ruleNode);
 		if (toggle) toggle.getComponent(cc.Toggle).isChecked = true;
-		else cc.warn('[CreateRoomDialog] 出牌时限 toggle 未找到, 请检查 PDK_TIME_LIMIT_PATH:', PDK_TIME_LIMIT_PATH);
-		if (this.xiaojuNode) this.xiaojuNode.active = true;
-		cc.find('gaoji/xiaoju', this.ruleNode).getComponent(cc.Toggle).isChecked = this.pdkGameRule.xiaojuTrust;
 		cc.find('gaoji/4dai2', this.ruleNode).getComponent(cc.Toggle).isChecked = this.pdkGameRule.fourTakeTwo;
 		cc.find('gaoji/4dai3', this.ruleNode).getComponent(cc.Toggle).isChecked = this.pdkGameRule.fourTakeThree;
 		cc.find('gaoji/3Azha', this.ruleNode).getComponent(cc.Toggle).isChecked = this.pdkGameRule.ThreeABomb;

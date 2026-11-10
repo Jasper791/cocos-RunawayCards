@@ -72,8 +72,10 @@ cc.Class({
 		if (param == 'back') {
 			Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKAllResult');
 			// 联盟房间且非盟主解散时, 先通知服务端离开房间
-			if (this.dialogParameters.isUnionCreate &&
-				this.dialogParameters.roomDismissReason != enumeration.gameRoomDismissReason.UNION_OWNER_DISMISS) {
+			// fromGameEnd: 由 409 构造的总结算, 任何房间类型都通知服务端离房 (否则大厅会把玩家重新拉回房间)
+			if (this.dialogParameters.fromGameEnd ||
+				(this.dialogParameters.isUnionCreate &&
+				this.dialogParameters.roomDismissReason != enumeration.gameRoomDismissReason.UNION_OWNER_DISMISS)) {
 				Global.NetworkManager.notify(RoomMessageRouter, RoomProto.userLeaveRoomNotify());
 			}
 			// 【修复】无论哪种房间, 都直接 enterHall (关闭所有弹窗 + 销毁 PDKMainDialog + 回大厅/联盟主界面).

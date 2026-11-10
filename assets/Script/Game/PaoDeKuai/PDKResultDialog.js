@@ -23,6 +23,13 @@ cc.Class({
     },
 
     onLoad () {
+		// 【修复】主界面已销毁/已回大厅时, 本弹窗不应再出现 (异步加载完成时才发现已回大厅的情况)
+		let _main = this.dialogParameters && this.dialogParameters.pdkMainDialog;
+		if (!_main || !_main.isValid || _main._hallEntered) {
+			this._dead = true;
+			this.node.destroy();
+			return;
+		}
 		this.tick = 30;
         let resultData = this.dialogParameters.resultData;
         let myChairID = this.dialogParameters.myChairID;
@@ -211,7 +218,13 @@ cc.Class({
 		}
 		finally {
 			// 无论上面是否抛错, 都保证弹窗被关闭
-			Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
+			// 【修复】DialogManager 未登记时(孤儿节点)destroyDialog 只会报错不会销毁, 这里直接销毁自身节点兜底
+			try {
+				if (Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKResultDialog')) {
+					Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKResultDialog');
+				}
+			} catch (e) {}
+			if (this.node && this.node.isValid) { this.node.destroy(); }
 		}
 	},
 
@@ -252,6 +265,7 @@ cc.Class({
     },
 
 	update: function (dt) {
+		if (this._dead) { return; }
 		if (this.dialogParameters.isDismissing && this.dialogParameters.isDismissing()) { return; }
 		this.tick -= dt;
 		let second = Math.floor(this.tick);

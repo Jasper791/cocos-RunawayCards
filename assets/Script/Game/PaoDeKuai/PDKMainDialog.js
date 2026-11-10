@@ -127,7 +127,10 @@ cc.Class({
 		Global.MessageCallback.removeListener('SettingRequestExitGame', this);
     },
 
-	enterHall: function () {
+	enterHall: function (reason) {
+		// 【诊断】记录是谁触发了回大厅 (排查"开局/结算时跳大厅又跳回房间")
+		console.warn('[PDK] enterHall reason=' + reason + ' curBureau=' + this.curBureau + '/' + (this.gameRule && this.gameRule.bureau)
+			+ ' hasAllResultFunc=' + !!this.showPDKAllResultFuc + '\n' + new Error().stack);
 		// 注意: 此处不能用 !this.gameInited 做 return 守卫.
 		// - USER_LEAVE_ROOM_PUSH 到来时, Model 可能已经调用 onDestroy() 或被其他逻辑改了 gameInited
 		// - onExitClick 用户主动点返回大厅后, 也可能因顺序问题卡在 gameInited=false, 永远停留在 loading 圈
@@ -187,17 +190,120 @@ cc.Class({
 				}
 			} catch(e) {}
 		}
+		// 【修复】DialogManager 登记丢失(重复创建/destroyAllDialog)时, 弹窗节点会成为"孤儿"留在场景里,
+		// 按路径销毁会报 "destroy dialog not exist". 这里直接按组件名扫描场景兜底销毁.
+		for (let cname of ['PDKResultDialog', 'PDKAllResult']) {
+			try {
+				let comps = cc.director.getScene().getComponentsInChildren(cname);
+				for (let c of comps) {
+					if (c && c.node && c.node.isValid) { c.node.destroy(); }
+				}
+			} catch(e) {}
+		}
 		// 确认框/提示框/loading 圈
 		try { Global.DialogManager.removeLoadingCircle(); } catch(e) {}
 	},
 
+	// 用 409 的数据构造总结算回调 (若 411 已构造过则不覆盖)
+	_buildAllResultFromGameEnd: function (endData) {
+		if (this.showPDKAllResultFuc || this._hallEntered || this._allResultShowing) return;
+		if (!endData) return;
+		let userArray = Array.isArray(endData.result) ? endData.result
+			: (endData.result && Array.isArray(endData.result.userArray) ? endData.result.userArray : null);
+		if (!userArray) {
+			console.warn('[PDK] 409 的 result 不是数组, 无法构造总结算, 请检查服务端数据结构');
+			return;
+		}
+		let data = {
+			userArray: userArray,
+			creator: endData.creater,
+			winMost: endData.winMost,
+			loseMost: endData.loseMost,
+			reason: enumeration.gameRoomDismissReason.BUREAU_FINISHED,
+			roomDismissReason: enumeration.gameRoomDismissReason.BUREAU_FINISHED,
+			isUnionCreate: !(this.roomCreatorInfo && this.roomCreatorInfo.creatorType == Global.Enum.roomCreatorType.USER_CREATE),
+			isBureauFull: true,
+			fromGameEnd: true,   // PDKAllResult 点返回时据此通知服务端离房, 避免被大厅重新拉回房间
+			enterHall: this.enterHall.bind(this),
+			myChairID: this.myChairID,
+		};
+		this.showPDKAllResultFuc = () => {
+			this.showPDKAllResultFuc = null;
+			if (this._hallEntered) return;
+			this._allResultShowing = true;
+			Global.DialogManager.createDialog('Game/PaoDeKuai/PDKAllResult', data, function () {
+				Global.DialogManager.removeLoadingCircle();
+				if (this._hallEntered) this._closeAllResultDialog();
+			}.bind(this));
+		};
+	},
+
+	// 【修复】场景信息(418)处理完后: ① 重放 gameInited=false 期间缓存的结算/解散消息;
+	// ② 识别"整局已打完但本实例没收到总结算"(被拉回房间的新实例), 尽量补弹总结算.
+	_onSceneReady: function (sceneData) {
+		let q = this._pendingGameMsgs;
+		this._pendingGameMsgs = null;
+		if (q && q.length > 0) {
+			console.warn('[PDK] 重放缓存的游戏消息 count=' + q.length);
+			for (let m of q) {
+				try { this.messageCallbackHandler('GameMessagePush', m); } catch (e) { console.error('[PDK] replay err', e); }
+			}
+		}
+		try {
+			let gd = sceneData && sceneData.gameData;
+			let rule = sceneData && sceneData.gameRule;
+			if (!gd || !rule || this._hallEntered || this._allResultShowing) return;
+			let finished = (gd.curBureau == rule.bureau) && gd.gameStatus !== gameProto.gameStatus.OUT_CARD;
+			if (!finished || this.showPDKAllResultFuc) return;
+			// 后端若在 418 gameData 里带了总结算数据 (allResult: 同 GAME_DISMISS_PUSH 的 data), 直接补弹
+			if (gd.allResult && gd.allResult.userArray) {
+				let data = gd.allResult;
+				data.isUnionCreate = !(this.roomCreatorInfo && this.roomCreatorInfo.creatorType == Global.Enum.roomCreatorType.USER_CREATE);
+				data.isBureauFull = true;
+				data.enterHall = this.enterHall.bind(this);
+				data.roomDismissReason = data.reason;
+				data.myChairID = this.myChairID;
+				this._allResultShowing = true;
+				Global.DialogManager.createDialog('Game/PaoDeKuai/PDKAllResult', data, function () {
+					Global.DialogManager.removeLoadingCircle();
+					if (this._hallEntered) this._closeAllResultDialog();
+				}.bind(this));
+				return;
+			}
+			// 没有数据: 不自动回大厅(避免 回大厅→被拉回房间 死循环), 显示"返回大厅"按钮让玩家手动离开
+			console.warn('[PDK] 整局已结束但无总结算数据, 显示返回大厅按钮');
+			cc.find('backhall', this.node).active = true;
+			cc.find('ready', this.node).active = false;
+		} catch (e) {
+			console.error('[PDK] _onSceneReady err', e);
+		}
+	},
+
+	// joinRoom 失败后拉场景的超时兜底
+	_sceneWaitTimeout: function () {
+		if (this._hallEntered) return;
+		if (this._sceneRecvTime && this._sceneRecvTime >= (this._reconnectT0 || 0)) return; // 场景已回来
+		this._autoEnterHall('reconnect-sceneTimeout');
+	},
+
 	// 非用户主动触发的回大厅(服务器推送/断线重连等):
 	// 总结算弹窗正在显示时不自动跳转, 等玩家在弹窗里点"返回大厅"(会走 enterHall 先关弹窗再回大厅)
-	_autoEnterHall: function () {
+	_autoEnterHall: function (reason) {
 		let showing = false;
 		try { showing = Global.DialogManager.isDialogExit('Game/PaoDeKuai/PDKAllResult'); } catch(e) {}
 		if (showing || this._allResultShowing) return;
-		this.enterHall();
+		// 【修复】最后一局已结束/总结算待弹时, 不自动回大厅.
+		// USER_LEAVE_ROOM_PUSH 常早于 409 到达, 此时 _allResultShowing 仍为 false, 直接回大厅会让总结算永远弹不出.
+		// 改为延后兜底: 3 秒内总结算回调就绪则补弹, 否则才回大厅.
+		let finalPending = !!this.showPDKAllResultFuc ||
+			(this.gameRule && this.curBureau == this.gameRule.bureau && !this._bureauPlaying);
+		if (finalPending && !this._hallEntered) {
+			console.warn('[PDK] _autoEnterHall 被拦截(最后一局结算待处理) reason=' + reason);
+			this.unschedule(this._finalResultFallback);
+			this.scheduleOnce(this._finalResultFallback, 3);
+			return;
+		}
+		this.enterHall(reason || 'autoEnterHall');
 	},
 
     messageCallbackHandler: function(router, msg) {
@@ -230,6 +336,7 @@ cc.Class({
                 this.onUserReady(msg.data.chairID, msg.data.auto === true);
             }
 			else if(msg.type === roomProto.GET_ROOM_SCENE_INFO_PUSH){
+				this._sceneRecvTime = Date.now();
                 this.roomIDLabel.string = "房号：" + msg.data.roomID;
 				this.roomID = msg.data.roomID;
 				this.roomCreatorInfo = msg.data.roomCreatorInfo;
@@ -240,6 +347,7 @@ cc.Class({
 				if (msg.data.gameData.firstChairID != null) {
 					this.setBanker(msg.data.gameData.firstChairID);
 				}
+				this._onSceneReady(msg.data);
             }
 			else if (msg.type === roomProto.ROOM_USER_INFO_CHANGE_PUSH){
 				if(!this.gameInited) return;
@@ -298,7 +406,15 @@ cc.Class({
 				if (this.offlineNodeArr[index]) this.offlineNodeArr[index].active = false;
 			}
 		} else if(router === 'GameMessagePush') {
-			if (!this.gameInited) return;
+			if (!this.gameInited) {
+				// 【修复】场景信息未回来前, 缓存结算/解散/总结束消息, 场景就绪后重放, 避免错过总结算
+				if (msg.type === gameProto.GAME_DISMISS_PUSH ||
+					msg.type === gameProto.GAME_END_PUSH ||
+					msg.type === gameProto.GAME_RESULT_PUSH) {
+					(this._pendingGameMsgs = this._pendingGameMsgs || []).push(msg);
+				}
+				return;
+			}
 			if(msg.type === gameProto.GAME_START_PUSH) {
 				// 【后端改动#2】405 必须无条件切牌局界面: 局末系统代准备时前端没点过准备, 不能依赖本地"已点准备"状态.
 				this._bureauPlaying = true;
@@ -369,11 +485,11 @@ cc.Class({
 						// 手动解散: 不再显示总结算界面, 直接自动回到大厅.
 						// (原逻辑: 直接显示总结算, 等玩家点"返回大厅")
 						this.showPDKAllResultFuc = null;
-						this.enterHall();
+						this.enterHall('dismiss-manual');
 					}
 				}
 				else {
-					this.enterHall();
+					this.enterHall('dismiss-noUserArray');
 				}
 			}
 			else if(msg.type == gameProto.GAME_TRUST_PUSH) {
@@ -392,26 +508,40 @@ cc.Class({
 			else if (msg.type == gameProto.GAME_END_PUSH) {
 				// 房间所有局数结束(达到最大局数), 触发总结算显示
 				// (BUREAU_FINISHED 的 GAME_DISMISS_PUSH 已设置 showPDKAllResultFuc 回调, 等此 409 触发)
-				if (this.showPDKAllResultFuc) {
+				// 【修复】服务端 BUREAU_FINISHED 时可能只发 409(带 result/winMost/loseMost/creater), 不发 411,
+				// 原代码只靠 411 构造总结算 → 409 到达时没有回调就直接回大厅. 这里用 409 自带数据构造.
+				console.warn('[PDK] 409 GAME_END_PUSH data=' + JSON.stringify(msg.data));
+				this._buildAllResultFromGameEnd(msg.data);
+				if (this._finalResultHold) {
+					// 单局结算框还在显示/加载: 等玩家关闭后再弹总结算 (见 _checkResultDialogClosed)
+				} else if (this.showPDKAllResultFuc) {
 					this.showPDKAllResultFuc();
 				} else {
-					this._autoEnterHall();
+					this._autoEnterHall('gameEnd-noAllResultFunc');
 				}
 			}
 		}
 		else if(router === 'ReConnectSuccess' || (router == 'GAME_EVENT' && msg == cc.game.EVENT_SHOW)) {
 			if(Global.UserModel.isInRoom()) {
 				Global.API.hall.joinRoomRequest(this.roomID, function() {
-					this.gameInited = false;
+					// 【修复】不再 gameInited=false: 否则场景信息回来前所有 GameMessagePush(含结算/解散/409)被丢弃.
+					// gameInit 会用服务端状态整体覆盖, 无需先置 false.
 					roomAPI.roomMessageNotify(roomProto.getUserReconnectNotifyData());
 					roomAPI.roomMessageNotify(roomProto.getRoomSceneInfoNotify());
 				}.bind(this), function () {
-					// Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKMainDialog');
-					this._autoEnterHall();
+					// 【修复】joinRoom 失败(日志里是 code 308)不代表玩家已离房: 牌局进行中、玩家本来就在房间里时,
+					// 服务端也会拒绝重复 joinRoom. 原代码一失败就回大厅, 玩家被踢出界面但服务端仍在打牌.
+					// 改为: 直接走"重连通知 + 拉场景", 6 秒内拿不到场景才回大厅.
+					console.warn('[PDK] joinRoom 失败, 仍尝试重连拉场景 roomID=' + this.roomID);
+					this._reconnectT0 = Date.now();
+					roomAPI.roomMessageNotify(roomProto.getUserReconnectNotifyData());
+					roomAPI.roomMessageNotify(roomProto.getRoomSceneInfoNotify());
+					this.unschedule(this._sceneWaitTimeout);
+					this.scheduleOnce(this._sceneWaitTimeout, 6);
 				}.bind(this));
 			} else {
 				// Global.DialogManager.destroyDialog('Game/PaoDeKuai/PDKMainDialog');
-				this._autoEnterHall();
+				this._autoEnterHall('reconnect-notInRoom');
 			}
 		}
 		else if(router == 'UpdateGameBg') {
@@ -967,7 +1097,7 @@ cc.Class({
         if(roomUserInfo.chairID === this.myChairID){
             /* this.node.destroy()(); */
 			// 总结算弹窗正在显示/加载时(解散房间), 不自动回大厅, 等玩家在弹窗里点"返回大厅"
-			this._autoEnterHall();
+			this._autoEnterHall('userLeavePush-self');
         }else{
             let index = this.getUserChairIndex(roomUserInfo.chairID);
             this.nicknameLabelArr[index].node.parent.active = false;
@@ -1641,6 +1771,8 @@ cc.Class({
 
 	onGameResult: function (resultData) {
 		this._bureauPlaying = false;
+		// 最后一局: 单局结算框弹出/关闭之前, 409 先到也不要立刻弹总结算
+		this._finalResultHold = !!(this.gameRule && this.curBureau == this.gameRule.bureau);
 		// 【修复】桌面表现部分(亮牌/警报/春天动画)出任何异常都不能影响结算弹窗创建, 否则最后一局会没有结算且卡在房间
 		try {
 		// ========== 结算: 结束后所有座位头像高亮清除 ==========
@@ -1697,6 +1829,10 @@ cc.Class({
 			//         导致最后一张牌出完后结果面板"迟迟不弹"。
 			// 新代码: 统一延迟 0 (下一帧), 收到 GAME_RESULT_PUSH 立即弹出结算面板。
 			this.scheduleOnce(function () { // 显示结果
+				if (this._hallEntered) { return; } // 【修复】已回大厅, 不再创建单局结算框, 否则它会残留在大厅上方
+				// 【修复】同一局只创建一次: 重复创建会覆盖 DialogManager 登记, 留下无法按路径销毁的孤儿弹窗
+				if (this._resultShownBureau === this.curBureau) { return; }
+				this._resultShownBureau = this.curBureau;
 				let dialogParameters = { // 创建结束界面
 					resultData: resultData,
 					myChairID: this.myChairID,
@@ -1707,6 +1843,8 @@ cc.Class({
 					pdkMainDialog: this,
 				};
 				Global.DialogManager.createDialog('Game/PaoDeKuai/PDKResultDialog', dialogParameters, function () {
+					// 【修复】弹窗是异步加载的: 加载完成时若已回大厅, 立即清掉, 防止残留在大厅上方
+					if (this._hallEntered) { this._closeAllPopupDialogs(); return; }
 					if (resultData.winChairID === this.myChairID){ // 播放音效
 						Global.AudioManager.playSound("Game/PaoDeKuai/Sound/sound_win");
 					}
@@ -1748,6 +1886,11 @@ cc.Class({
 			if (this._tableDirty && this.gameInited) {
 				this.resetGame(true);
 			}
+			// 最后一局: 解除 hold, 若总结算回调已就绪(409/411 已到)立刻弹出
+			this._finalResultHold = false;
+			if (this.showPDKAllResultFuc && this.gameRule && this.curBureau == this.gameRule.bureau) {
+				this.showPDKAllResultFuc();
+			}
 			// 【后端改动#3】关闭结算面板时拉一次 318 → 418, 用 gameStatus 决定停准备界面还是切牌局界面,
 			// 兜住 401/405 丢失或乱序 (弱网/重连场景).
 			this._requestSceneSync();
@@ -1769,7 +1912,9 @@ cc.Class({
 			this.showPDKAllResultFuc();
 		} else {
 			console.warn('[PDK] 最后一局未收到总结算数据, 兜底回大厅');
-			this.enterHall();
+			// 先通知服务端离房, 否则大厅 checkJoinRoom 会把玩家重新拉回房间
+			try { roomAPI.roomMessageNotify(roomProto.userLeaveRoomNotify()); } catch (e) {}
+			this.enterHall('finalFallback-noData');
 		}
 	},
 

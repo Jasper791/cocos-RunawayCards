@@ -93,7 +93,38 @@ cc.Class({
 		for (let p of preloads) {
 			cc.loader.loadRes(p, function () {}); // 仅预热 cc.loader 缓存, 不播放
 		}
+		// ========== 修复: 房间内表情显示延迟 ==========
+		// 原问题: 收到表情时才异步加载资源, 气泡背景框先显示, 约 1 秒后表情才出现.
+		// 此处进房时预加载全部聊天表情资源(含动态表情序列帧), 之后收到表情命中缓存, 基本瞬时显示.
+		this._preloadChatEmotion();
     },
+
+	// 预加载聊天表情资源 (进房时调用一次)
+	_preloadChatEmotion: function () {
+		if (Global._chatEmotionPreloaded) { return; }
+		Global._chatEmotionPreloaded = true;
+		let t0 = Date.now();
+		cc.loader.loadResDir('Chat/Emotion', function (err, res) {
+			cc.log('[PDK] 表情预加载完成 err=' + err + ' count=' + (res ? res.length : 0) + ' cost=' + (Date.now() - t0) + 'ms');
+			if (err) { Global._chatEmotionPreloaded = false; } // 失败允许下次重试
+		});
+		// 动态大表情(vipEmoj)体积更大, 同样预热; 目录不存在时忽略报错
+		cc.loader.loadResDir('Chat/vipEmoj', function () {});
+	},
+
+	// 判断表情节点的资源是否已就绪 (有 Sprite 则要求 spriteFrame 已设置; 有 Animation 则要求 clip 已加入)
+	_isEmotionReady: function (n) {
+		if (!n || !n.isValid) { return false; }
+		let sprites = n.getComponentsInChildren(cc.Sprite);
+		for (let sp of sprites) {
+			if (!sp.spriteFrame) { return false; }
+		}
+		let anims = n.getComponentsInChildren(cc.Animation);
+		for (let an of anims) {
+			if (an.getClips().length === 0) { return false; }
+		}
+		return true;
+	},
 
 	updateCard0Node: function () {
 		let cardbg = cc.sys.localStorage.getItem('cardBg');
@@ -2355,9 +2386,15 @@ cc.Class({
 		let user = this.roomUserInfoArr[chairID];
 		let node = this.msgTextNodeArr[index];
 		let label = cc.find('Label', node);
-		if (cc.find('emotion', node)) {
-			cc.find('emotion', node).destroy();
+		// 先移出再销毁旧表情: destroy() 要到帧末才生效, 连发时 cc.find 会再次找到旧节点
+		let oldEmotion = cc.find('emotion', node);
+		while (oldEmotion) {
+			oldEmotion.name = 'emotion_old';
+			oldEmotion.removeFromParent();
+			oldEmotion.destroy();
+			oldEmotion = cc.find('emotion', node);
 		}
+		node.opacity = 255;
 		if (type == 1) {
 			label.active = false;
 			let emotionNode = Global.CCHelper.getChatEmotionNode(msg, () => { node.active = false; });
@@ -2366,7 +2403,30 @@ cc.Class({
 			emotionNode.scaleX = node.scaleX;
 			emotionNode.name = 'emotion';
 			node.setContentSize(130, 110);
-			node.active = true;
+			node.active = true; // 与原逻辑一致: 节点立刻激活, 不影响表情节点自身的加载/动画/结束回调
+			// 资源未就绪时只把气泡设为透明(不改 active), 避免先看到空背景框; 就绪或最多 2 秒后恢复
+			this._emoToken = this._emoToken || {};
+			let token = this._emoToken[index] = (this._emoToken[index] || 0) + 1; // 按座位区分, 互不影响
+			let t0 = Date.now();
+			let ready = false;
+			try { ready = this._isEmotionReady(emotionNode); } catch (e) { cc.warn('[PDK] _isEmotionReady err', e); ready = true; }
+			cc.log('[PDK] onGameChat 表情 msg=' + msg + ' ready=' + ready);
+			if (!ready) {
+				node.opacity = 0;
+				let tries = 0;
+				let check = () => {
+					tries++;
+					let done = tries >= 40;
+					if (this._emoToken[index] !== token || !node.isValid) { this.unschedule(check); return; }
+					try { done = done || this._isEmotionReady(emotionNode); } catch (e) { done = true; }
+					if (done) {
+						this.unschedule(check);
+						node.opacity = 255;
+						cc.log('[PDK] 表情资源就绪 msg=' + msg + ' 等待 ' + (Date.now() - t0) + 'ms');
+					}
+				};
+				this.schedule(check, 0.05);
+			}
 		}
 		else if(type == 2) {
 			let audioindex = ['快点啊，等到花儿都谢了！', '不要吵了，不要吵了。专心玩游戏吧！', '怎么又断线了，网络怎么这么差啊！', '不要走，决战到天亮！', '底牌亮出来绝对吓死你！', '风水轮流转，底裤都输光！', '看我通杀全场，这些钱都是我的！', '不好意思啊，我要离开一会！'].indexOf(msg);

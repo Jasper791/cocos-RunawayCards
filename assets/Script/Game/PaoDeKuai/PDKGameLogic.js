@@ -207,7 +207,8 @@ logic.getCardType = function (cardDataArr, gameRule) {
 
 		//牌形判断
 		if (maxLineCount * 3 === cardCount) {
-			if (this.getCardValue(cardDataArr[0]) == 0x01 && gameRule.ThreeABomb) {
+			// 3A算炸: 必须恰好是3张A (AAA+KKK 这类飞机不能算炸)
+			if (cardCount === 3 && this.getCardValue(cardDataArr[0]) == 0x01 && gameRule && gameRule.ThreeABomb) {
 				return gameProto.cardType.BOMB_CARD;
 			}
 			return gameProto.cardType.THREE_LINE;
@@ -696,9 +697,14 @@ logic.searchOutCard = function(handCardDataArr, turnCardDataArr, gameRule) {
 	}
 
 	/* 3A炸弹 */
-	if (gameRule.ThreeABomb) {
-		if (this.getCardValue(cardDataArr[0]) == 0x01 && this.getCardValue(cardDataArr[1]) == 0x01 && this.getCardValue(cardDataArr[2]) == 0x01) {
-			return [cardDataArr[0], cardDataArr[1], cardDataArr[2]];
+	if (gameRule && gameRule.ThreeABomb) {
+		let aCards = cardDataArr.filter((c) => this.getCardValue(c) == 0x01);
+		// 手牌排序后2排在A前面, 不能直接取前三张; 对方出的是炸弹时, 3A不能压(逻辑值已在compareCard里比较)
+		if (aCards.length >= 3) {
+			let bombArr = aCards.slice(0, 3);
+			if (this.compareCard(turnCardDataArr, bombArr, gameRule)) {
+				return bombArr;
+			}
 		}
 	}
 	return [];
@@ -776,7 +782,8 @@ logic.getRestCardsType = function (cardDataArr, gameRule) {
 		}
 		//牌形判断
 		if (maxLineCount * 3 === cardCount) {
-			if (this.getCardValue(cardDataArr[0]) == 0x01 && gameRule.ThreeABomb) {
+			// 3A算炸: 必须恰好是3张A (AAA+KKK 这类飞机不能算炸)
+			if (cardCount === 3 && this.getCardValue(cardDataArr[0]) == 0x01 && gameRule && gameRule.ThreeABomb) {
 				return gameProto.cardType.BOMB_CARD;
 			}
 			return gameProto.cardType.THREE_LINE;

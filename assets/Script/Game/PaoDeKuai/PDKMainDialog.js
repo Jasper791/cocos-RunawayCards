@@ -2005,6 +2005,17 @@ cc.Class({
 		if (this.showPDKAllResultFuc) {
 			this.showPDKAllResultFuc();
 		} else {
+			// 【修复】最后一局对战出牌中(_bureauPlaying=true, 尚未收到本局 407)绝不能发离房请求:
+			// 原逻辑在 USER_LEAVE_ROOM_PUSH / 409 / 重连判定等任一触发 _autoEnterHall 后, 3 秒兜底直接
+			// 发 userLeaveRoomNotify + 回大厅, 牌局还在进行时玩家被服务端移出房间 → 3人局全员退出/2人局一人退出,
+			// 房间随之销毁, 再进房提示"房间不存在".
+			// 改为: 向服务端拉一次场景(318→418), 以 gameStatus 为准 ——
+			//   仍是 OUT_CARD: 继续留在牌局; 已结束: _onSceneReady 会补弹总结算或显示"返回大厅"按钮.
+			if (this._bureauPlaying && this._resultShownBureau !== this.curBureau) {
+				console.warn('[PDK] 最后一局对战中, 取消兜底离房, 同步场景确认状态');
+				this._requestSceneSync();
+				return;
+			}
 			console.warn('[PDK] 最后一局未收到总结算数据, 兜底回大厅');
 			// 先通知服务端离房, 否则大厅 checkJoinRoom 会把玩家重新拉回房间
 			try { roomAPI.roomMessageNotify(roomProto.userLeaveRoomNotify()); } catch (e) {}

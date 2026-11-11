@@ -2441,7 +2441,11 @@ cc.Class({
 
 	getRule: function () {
 		let gameRule = this.gameRule;
+		console.log('[PDKMainDialog.getRule] gameRule:', gameRule);
+		// 参与人数: 取创建房间时的 maxPlayerCount, 缺省按 3 人局
+		let maxP = (gameRule && Number(gameRule.maxPlayerCount)) ? Number(gameRule.maxPlayerCount) : 3;
 		let rule = {
+			'人数：': maxP + '人',
 			'玩法：': ['', '经典玩法', '15张玩法', '平江玩法'][gameRule.gameFrameType] + (gameRule.showCardsCount? ' 显示牌数':' 不显示牌数') + (gameRule.fangzuobi? ' 防作弊':'') + (gameRule.heitao3? ' 首局出黑桃3':''),
 			'出牌：': (gameRule.bichu? '必须出牌':'可不出牌'),
 			'高级：': (gameRule.canTrust? '托管':'不托管') + (gameRule.fourTakeTwo? ' 允许4带2':'') + (gameRule.fourTakeThree? ' 允许4带3':'') + (gameRule.ThreeABomb? ' 三A算炸':'') + (gameRule.chaizhadan? ' 可拆炸弹':'不可拆炸弹') + (gameRule.hongtao10? ' 红桃10双倍':''),
@@ -2506,6 +2510,19 @@ cc.Class({
 		let rule = this.getRule();
 		for (let key in rule) {
 			str += key + rule[key] + ' ';
+		}
+		// 邀请文案额外带上当前已入座人数, 方便好友判断还差几人
+		try {
+			let maxP = (this.gameRule && Number(this.gameRule.maxPlayerCount)) ? Number(this.gameRule.maxPlayerCount) : 3;
+			let seated = 0;
+			for (let i = 0; i < this.roomUserInfoArr.length && i < maxP; ++i) {
+				if (this.roomUserInfoArr[i]) seated++;
+			}
+			if (seated > 0) {
+				str += '当前：' + seated + '/' + maxP + '人 ';
+			}
+		} catch (e) {
+			cc.warn('[PDKMainDialog.getRoomShareText] seated count err:', e);
 		}
 		return str;
 	},

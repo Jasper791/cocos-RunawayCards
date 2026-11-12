@@ -1495,9 +1495,32 @@ cc.Class({
 			//  - 三带一 + 非最后一手 → 放行;
 			//  - 三带一 + 最后一手 + 开启摆尾(baiwei) → 拦截;
 			//  - 纯三张 (THREE_LINE) 仍保持原逻辑: 非最后一手必须带牌.
+			// ========== 【修复】飞机(三连不带翅膀)无法手动出牌, 托管后却能出 ==========
+			// 根因: gameLogic.getCardType 中 maxLineCount*3===cardCount 同时匹配 "单个三张(3张)" 和 "飞机不带翅膀(6/9张...)",
+			//       二者都返回 THREE_LINE; 下面原拦截只想拦"单个三张", 却把飞机也一并拦下, 弹出"三张必须带一张或两张牌".
+			//       托管代出由服务端完成, 不经过此前端校验, 所以托管后可以正常出.
+			// 新规则:
+			//   1) 单个三张 (3张) 不带牌: 非最后一手任何规则下都不合法 (保持原行为);
+			//   2) 飞机 (>=6张三连) 不带翅膀: 仅摆尾(baiwei)规则下不合法, 非摆尾放行(交服务端最终判定);
+			//   3) 最后一手 (lastTurn) 一律放行, 手里只剩飞机时无牌可带.
+			// 注意: 服务端的摆尾牌型校验 / 托管代出选牌, 也需与此规则一致, 否则托管仍可能出不带翅膀的飞机.
+			// ---- 原代码 (保留备查, 已被下方新逻辑替代) ----
+			// if (cardType == gameProto.cardType.THREE_LINE && !lastTurn) {
+			// 	Global.DialogManager.addTipDialog('三张必须带一张或两张牌');
+			// 	return;
+			// }
+			// ---- 新代码 ----
 			if (cardType == gameProto.cardType.THREE_LINE && !lastTurn) {
-				Global.DialogManager.addTipDialog('三张必须带一张或两张牌');
-				return;
+				if (cardDataArr.length === 3) {
+					// 单个三张不带牌
+					Global.DialogManager.addTipDialog('三张必须带一张或两张牌');
+					return;
+				}
+				if (this.gameRule.baiwei) {
+					// 摆尾规则下: 飞机必须带翅膀
+					Global.DialogManager.addTipDialog('飞机必须带翅膀');
+					return;
+				}
 			}
 			if (cardType == gameProto.cardType.THREE_LINE_TAKE_ONE && lastTurn && this.gameRule.baiwei) {
 				Global.DialogManager.addTipDialog('最后一手不能用三带一收尾');

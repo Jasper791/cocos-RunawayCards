@@ -470,10 +470,18 @@ cc.Class({
 				this.roomDismissReason = msg.data.reason;
 			}
 			else if(msg.type === roomProto.ASK_FOR_DISMISS_PUSH) {
-				let refused = msg.data.chairIDArr.indexOf(false) != -1;
+				let refused = (msg.data.chairIDArr || []).some(function (v) { return v != null && v != true; });
 				this.askForExitArr = refused ? null : msg.data.chairIDArr;
 				if (this._hallEntered) return; // 已回大厅, 不再弹解散窗口
-				if (refused) return; // 有人拒绝: 弹窗由 DismissNode 自己关闭, 这里不再创建
+				if (refused) {
+					// 有人拒绝: DismissNode 自己展示拒绝状态并关闭; 这里兜底, 2 秒内一定关掉
+					this.scheduleOnce(function () {
+						if (Global.DialogManager.isDialogExit('Game/DismissNode')) {
+							Global.DialogManager.destroyDialog('Game/DismissNode');
+						}
+					}, 2);
+					return;
+				}
 				if (!Global.DialogManager.isDialogExit('Game/DismissNode')) {
 					msg.data.myChairID = this.myChairID;
 					Global.DialogManager.createDialog('Game/DismissNode', msg.data, function (dialog) {

@@ -820,6 +820,12 @@ cc.Class({
 		// 【后端改动#3】以服务端 gameStatus 为准: 只有 OUT_CARD(出牌中) 才算本局在进行
 		this._bureauPlaying = (gameData.gameStatus === gameProto.gameStatus.OUT_CARD);
 		this.gameRule = gameRule;
+		// 3A算炸: 兼容服务端/创建房间界面可能使用的不同字段名, 统一归一到 ThreeABomb
+		if (gameRule && gameRule.ThreeABomb === undefined) {
+			let v = gameRule.threeABomb !== undefined ? gameRule.threeABomb : (gameRule.threeaBomb !== undefined ? gameRule.threeaBomb : (gameRule.sanABomb !== undefined ? gameRule.sanABomb : (gameRule.threeA !== undefined ? gameRule.threeA : gameRule.AAABomb)));
+			gameRule.ThreeABomb = !!v;
+		}
+		console.log('[PDK] gameInit ThreeABomb=' + (gameRule && gameRule.ThreeABomb) + ' rule=' + JSON.stringify(gameRule));
 		this.curBureau = gameData.curBureau;
 		this.isFirstTurnArray = gameData.isFirstTurnArray;
 		this.bureauLabel.string = '局数：'+gameData.curBureau+'/'+this.gameRule.bureau;
